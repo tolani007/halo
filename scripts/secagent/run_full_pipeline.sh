@@ -77,57 +77,86 @@ fi
 
 echo "=== [3/7] Stage 1: Halo SMPOTrainer (LoRA r=16, alpha=32 on Inkling-2-Mini) ==="
 STAGE1_OUT="$CKPT_ROOT/stage1-smpo-lora"
-python3 scripts/training/preference/smpo.py \
-  examples/preference/inkling2/smpo-inkling2-mini-secagent-lora.yaml \
-  --dataset="$DATA_DIR/smpo_train.jsonl" \
-  --output_dir="$STAGE1_OUT" \
-  --max_length="$SMPO_MAX_LEN" \
-  --overwrite_output_dir=true \
-  --report_to="$REPORT_TO"
+if [ ! -f "$STAGE1_OUT/.secagent_done" ]; then
+  RUNTIME_SMPO_YAML="$DATA_DIR/runtime_smpo.yaml"
+  python3 -c "
+import yaml
+cfg = yaml.safe_load(open('examples/preference/inkling2/smpo-inkling2-mini-secagent-lora.yaml'))
+cfg['dataset'] = ['$DATA_DIR/smpo_train.jsonl']
+cfg['output_dir'] = '$STAGE1_OUT'
+cfg['max_length'] = int('$SMPO_MAX_LEN')
+cfg['overwrite_output_dir'] = True
+cfg['report_to'] = '$REPORT_TO'
+open('$RUNTIME_SMPO_YAML', 'w').write(yaml.safe_dump(cfg, sort_keys=False))
+"
+  python3 scripts/training/preference/smpo.py "$RUNTIME_SMPO_YAML"
+  touch "$STAGE1_OUT/.secagent_done"
+else
+  echo "Stage 1 already completed ($STAGE1_OUT/.secagent_done present); skipping."
+fi
 
 STAGE1_ADAPTER=$(ls -d "$STAGE1_OUT"/checkpoint-* 2>/dev/null | sort -V | tail -n 1 || echo "$STAGE1_OUT")
 echo "Stage-1 adapter checkpoint: $STAGE1_ADAPTER"
 
-echo "=== [4/7] Merging Stage-1 Adapter onto Scratch Disk (W1 Anchor for Stage-2 KL) ==="
-STAGE1_MERGED="$CKPT_ROOT/stage1-merged"
-python3 scripts/after_training/merge_peft_adapters.py \
-  --adapter_dir "$STAGE1_ADAPTER" \
-  --output_dir "$STAGE1_MERGED" \
-  --dtype bfloat16 \
-  --device_map auto
-
-echo "=== [5/7] Sampling K=${NUM_GENS_GRPO} Rollouts & Scoring via Baseten Sandboxes + White Circle ==="
-SCORED_GRPO="$DATA_DIR/offline_grpo_scored.jsonl"
-python3 scripts/secagent/generate_and_score_rollouts.py \
-  --model_name_or_path "$STAGE1_MERGED" \
-  --prompts_jsonl "$DATA_DIR/grpo_prompts.jsonl" \
-  --output_jsonl "$SCORED_GRPO" \
-  --num_generations "$NUM_GENS_GRPO" \
-  --max_prompts "$MAX_PROMPTS_GRPO" \
-  --seed 42 \
-  "${WC_ARGS[@]}"
-
-echo "=== [6/7] Stage 2: Halo OfflineGRPOTrainer (dapo, kl_beta=0.02, chunked logprobs) ==="
-STAGE2_OUT="$CKPT_ROOT/stage2-grpo-lora"
-python3 scripts/training/grpo/offline.py \
-  examples/grpo/offline/inkling2/offline-grpo-inkling2-mini-secagent-lora.yaml \
-  --model_name_or_path="$STAGE1_MERGED" \
-  --dataset="$SCORED_GRPO" \
-  --output_dir="$STAGE2_OUT" \
-  --overwrite_output_dir=true \
-  --report_to="$REPORT_TO"
-
-STAGE2_ADAPTER=$(ls -d "$STAGE2_OUT"/checkpoint-* 2>/dev/null | sort -V | tail -n 1 || echo "$STAGE2_OUT")
 FINAL_ADAPTER="$CKPT_ROOT/inkling2-mini-secagent-lora"
-python3 scripts/secagent/compose_lora_stages.py \
-  --stage1_dir "$STAGE1_ADAPTER" \
-  --stage2_dir "$STAGE2_ADAPTER" \
-  --output_dir "$FINAL_ADAPTER" \
-  --base_model_id "thinkingmachines/Inkling-2-Mini" \
-  --hub_model_id "$HUB_MODEL_ID"
+if [ ! -f "$FINAL_ADAPTER/adapter_model.safetensors" ]; then
+  echo "=== [4/7] Merging Stage-1 Adapter onto Scratch Disk (W1 Anchor for Stage-2 KL) ==="
+  STAGE1_MERGED="$CKPT_ROOT/stage1-merged"
+  if [ ! -f "$STAGE1_MERGED/.secagent_done" ]; then
+    python3 scripts/after_training/merge_peft_adapters.py \
+      --adapter_dir "$STAGE1_ADAPTER" \
+      --output_dir "$STAGE1_MERGED" \
+      --dtype bfloat16 \
+      --device_map auto
+    touch "$STAGE1_MERGED/.secagent_done"
+  fi
 
-# Free the ~53 GB temporary Stage-1 merged checkpoint now that Stage 1 + Stage 2 are composed over base.
-rm -rf "$STAGE1_MERGED"
+  echo "=== [5/7] Sampling K=${NUM_GENS_GRPO} Rollouts & Scoring via Baseten Sandboxes + White Circle ==="
+  SCORED_GRPO="$DATA_DIR/offline_grpo_scored.jsonl"
+  if [ ! -f "$SCORED_GRPO" ]; then
+    python3 scripts/secagent/generate_and_score_rollouts.py \
+      --model_name_or_path "$STAGE1_MERGED" \
+      --prompts_jsonl "$DATA_DIR/grpo_prompts.jsonl" \
+      --output_jsonl "$SCORED_GRPO" \
+      --num_generations "$NUM_GENS_GRPO" \
+      --max_prompts "$MAX_PROMPTS_GRPO" \
+      --seed 42 \
+      "${WC_ARGS[@]}"
+  else
+    echo "Scored rollouts already exist at $SCORED_GRPO; reusing."
+  fi
+
+  echo "=== [6/7] Stage 2: Halo OfflineGRPOTrainer (dapo, kl_beta=0.02, chunked logprobs) ==="
+  STAGE2_OUT="$CKPT_ROOT/stage2-grpo-lora"
+  if [ ! -f "$STAGE2_OUT/.secagent_done" ]; then
+    RUNTIME_GRPO_YAML="$DATA_DIR/runtime_offline_grpo.yaml"
+    python3 -c "
+import yaml
+cfg = yaml.safe_load(open('examples/grpo/offline/inkling2/offline-grpo-inkling2-mini-secagent-lora.yaml'))
+cfg['model_name_or_path'] = '$STAGE1_MERGED'
+cfg['dataset'] = ['$SCORED_GRPO']
+cfg['output_dir'] = '$STAGE2_OUT'
+cfg['overwrite_output_dir'] = True
+cfg['report_to'] = '$REPORT_TO'
+open('$RUNTIME_GRPO_YAML', 'w').write(yaml.safe_dump(cfg, sort_keys=False))
+"
+    python3 scripts/training/grpo/offline.py "$RUNTIME_GRPO_YAML"
+    touch "$STAGE2_OUT/.secagent_done"
+  fi
+
+  STAGE2_ADAPTER=$(ls -d "$STAGE2_OUT"/checkpoint-* 2>/dev/null | sort -V | tail -n 1 || echo "$STAGE2_OUT")
+  python3 scripts/secagent/compose_lora_stages.py \
+    --stage1_dir "$STAGE1_ADAPTER" \
+    --stage2_dir "$STAGE2_ADAPTER" \
+    --output_dir "$FINAL_ADAPTER" \
+    --base_model_id "thinkingmachines/Inkling-2-Mini" \
+    --hub_model_id "$HUB_MODEL_ID"
+
+  # Free the ~53 GB temporary Stage-1 merged checkpoint now that Stage 1 + Stage 2 are composed over base.
+  rm -rf "$STAGE1_MERGED"
+else
+  echo "Composed rank-32 adapter already exists at $FINAL_ADAPTER; skipping Stages 4-6."
+fi
 
 echo "=== [7/7] 3-Seed Reproducible Evaluation (Base Inkling-2-Mini vs. Post-Trained SecAgent) ==="
 python3 scripts/secagent/eval_secagent.py \

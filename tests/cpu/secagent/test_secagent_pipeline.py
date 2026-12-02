@@ -200,8 +200,9 @@ def test_secagent_configs_and_policies_valid() -> None:
     assert grpo_yaml["report_to"] == "none"
 
     manifest = yaml.safe_load((REPO_ROOT / "competition/submission.yaml").read_text(encoding="utf-8"))
-    assert manifest["run"]["hardware"] == "RTX 6000 PRO"
+    assert manifest["run"]["hardware"] == "H200"
     assert manifest["track"] == "ft-inkling"
+    assert "modal" in manifest["partner_tracks"]
 
     policies = json.loads(
         (REPO_ROOT / "examples/grpo/offline/inkling2/secagent-whitecircle-policies.json").read_text(encoding="utf-8")

@@ -6,7 +6,7 @@
 - Model: thinkingmachines/Inkling-2-Mini
 - Category (optimization tracks): n/a
 - Reference row (optimization tracks): n/a
-- Best-use tracks: baseten, white-circle, lovable
+- Best-use tracks: modal, baseten, white-circle, lovable
 - Team lead: @tolani007
 - Branch of the public fork that holds the final code: work
 
@@ -24,7 +24,7 @@ We post-train `thinkingmachines/Inkling-2-Mini` (`26.4B` looped MoE) into `Inkli
 python3 scripts/secagent/eval_secagent.py --base_model_id thinkingmachines/Inkling-2-Mini --adapter_id_or_path tolani007/inkling2-mini-secagent-lora --eval_dataset tolani007/inkling2-secagent-data --eval_config eval_heldout --seeds 42,43,44
 ```
 
-Runs on 1 GPU (`RTX 6000 PRO`).
+Runs on 1 GPU (`H200`).
 
 ## What it builds on
 
