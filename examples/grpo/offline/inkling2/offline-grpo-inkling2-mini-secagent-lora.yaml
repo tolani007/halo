@@ -1,0 +1,66 @@
+# Stage 2: Offline GRPO on Inkling-2-Mini (1 GPU, EP1) over trajectories scored by Baseten Sandboxes + White Circle.
+# Runs over the Stage-1 merged BF16 checkpoint on scratch disk so live adapter-disabled KL (kl_beta=0.02) anchors
+# directly to Stage 1; compose_lora_stages.py then folds Stage 1 + Stage 2 into one exact rank-32 adapter over base.
+# Launch:
+#   halo launch grpo/offline examples/grpo/offline/inkling2/offline-grpo-inkling2-mini-secagent-lora.yaml -- --report_to=none
+
+# --- Model ---
+model_name_or_path: checkpoints/secagent-stage1-merged
+pad_token: "<|endoftext|>"
+moe_balancing: none
+
+# --- LoRA (identical target modules and scaling alpha/r = 2.0 as Stage 1) ---
+use_peft: true
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear'
+
+# --- Dataset ---
+dataset:
+- data/secagent/offline_grpo_scored.jsonl
+test_size: 0.05
+dataset_num_proc: 4
+
+# --- Offline GRPO Objective ---
+loss_type: dapo
+advantage_method: quantile_norm
+policy_gradient_formulation: prob_weighted
+kl_beta: 0.02
+min_log_prob: -3.0
+initial_min_log_prob: -0.6
+drop_degenerate_groups: true
+use_chunked_grpo_logprobs: true
+
+# --- Sequence & Batching ---
+max_prompt_length: 1536
+max_completion_length: 2560
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 8
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+
+# --- Optimizer & Schedule ---
+learning_rate: 1.5e-05
+weight_decay: 0.01
+lr_scheduler_type: cosine
+warmup_steps: 10
+num_train_epochs: 1.0
+seed: 42
+
+# --- Checkpointing & Logging ---
+output_dir: checkpoints/secagent-stage2-grpo-lora
+save_strategy: steps
+save_steps: 100
+eval_strategy: steps
+eval_steps: 50
+save_total_limit: 2
+save_only_model: true
+logging_steps: 5
+logging_first_step: true
+report_to: none
+dataloader_num_workers: 2
+remove_unused_columns: false
+dataloader_drop_last: true

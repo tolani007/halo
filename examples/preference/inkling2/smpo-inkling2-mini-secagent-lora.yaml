@@ -1,0 +1,64 @@
+# Stage 1: Smooth Margin Preference Optimization (SMPO) + SFT Anchor on Inkling-2-Mini (1 GPU, EP1).
+# Trains attention LoRA (r=16, alpha=32) on decontaminated secure-vs-vulnerable code pairs + verified code + replay.
+# Fits 1x H200 (141 GB) or 1x B200 (180 GB) at max_length=6144; pass --max_length=4096 on an 80 GB H100.
+# Launch:
+#   halo launch preference/smpo examples/preference/inkling2/smpo-inkling2-mini-secagent-lora.yaml -- --report_to=none
+
+# --- Model ---
+model_name_or_path: thinkingmachines/Inkling-2-Mini
+pad_token: "<|endoftext|>"
+moe_balancing: none
+
+# --- LoRA (text tower attention leaves; matches stage-2 targets for lossless rank-32 composition) ---
+use_peft: true
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear'
+
+# --- Dataset ---
+dataset:
+- data/secagent/smpo_train.jsonl
+test_size: 0.02
+dataset_num_proc: 4
+
+# --- SMPO Objective (reference-free margin + 0.80 SFT anchor prevents log-prob collapse and forgetting) ---
+loss_type: smooth_lower_bound
+beta: 1.0
+initial_margin: 0.15
+target_margin: 0.40
+use_margin_schedule: true
+chosen_sft_ratio: 0.80
+lower_clip_percentile: 0.02
+min_log_prob: -2.3
+
+# --- Sequence & Batching ---
+max_length: 6144
+max_prompt_length: 2048
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 16
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+
+# --- Optimizer & Schedule ---
+learning_rate: 5.0e-05
+weight_decay: 0.01
+lr_scheduler_type: cosine
+warmup_steps: 15
+num_train_epochs: 1.0
+seed: 42
+
+# --- Checkpointing & Logging ---
+output_dir: checkpoints/secagent-stage1-smpo-lora
+save_strategy: steps
+save_steps: 100
+eval_strategy: steps
+eval_steps: 100
+save_total_limit: 2
+save_only_model: true
+logging_steps: 5
+logging_first_step: true
+report_to: none
+dataloader_num_workers: 2

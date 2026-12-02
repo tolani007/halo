@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# End-to-end 1-GPU post-training and 3-seed evaluation pipeline for Inkling-2-Mini-SecAgent (ft-inkling).
+# Runs identically inside public.ecr.aws/whitecircle/halo:hopper-1.3.0 (Baseten H200) or a Colab H100 runtime.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$REPO_ROOT"
+export PYTHONPATH="$REPO_ROOT:${PYTHONPATH:-}"
+export PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"
+export TOKENIZERS_PARALLELISM="false"
+
+SCRATCH_ROOT="${HALO_DATA_ROOT:-/tmp/halo_secagent}"
+DATA_DIR="${SECAGENT_DATA_DIR:-$SCRATCH_ROOT/data}"
+CKPT_ROOT="${SECAGENT_CKPT_ROOT:-$SCRATCH_ROOT/checkpoints}"
+RESULTS_DIR="${SECAGENT_RESULTS_DIR:-$SCRATCH_ROOT/results}"
+HUB_USER="${SECAGENT_HUB_USER:-tolani007}"
+HUB_DATASET_ID="${SECAGENT_HUB_DATASET_ID:-$HUB_USER/inkling2-secagent-data}"
+HUB_MODEL_ID="${SECAGENT_HUB_MODEL_ID:-$HUB_USER/inkling2-mini-secagent-lora}"
+MAX_PROMPTS_GRPO="${SECAGENT_GRPO_PROMPTS:-240}"
+NUM_GENS_GRPO="${SECAGENT_GRPO_GENS:-6}"
+
+mkdir -p "$DATA_DIR" "$CKPT_ROOT" "$RESULTS_DIR"
+
+GPU_MEM_GB=$(python3 -c "import torch; print(int(torch.cuda.get_device_properties(0).total_memory / (1024**3)) if torch.cuda.is_available() else 0)")
+if [ "$GPU_MEM_GB" -gt 0 ] && [ "$GPU_MEM_GB" -lt 90 ]; then
+  SMPO_MAX_LEN=4096
+  echo "[Preflight] Detected ${GPU_MEM_GB} GiB GPU (<90 GiB, e.g. H100 80GB): setting SMPO max_length=${SMPO_MAX_LEN}"
+else
+  SMPO_MAX_LEN=6144
+  echo "[Preflight] Detected ${GPU_MEM_GB} GiB GPU: keeping SMPO max_length=${SMPO_MAX_LEN}"
+fi
+
+echo "=== [1/7] Curating & Decontaminating Open Hugging Face Datasets ==="
+if [ ! -f "$DATA_DIR/smpo_train.jsonl" ]; then
+  python3 scripts/secagent/build_secagent_datasets.py \
+    --output_dir "$DATA_DIR" \
+    --seed 42 \
+    --hub_dataset_id "$HUB_DATASET_ID"
+fi
+
+WC_ARGS=()
+if [ -n "${WHITECIRCLE_API_KEY:-}" ] && [ -n "${WHITECIRCLE_ENV_ID:-}" ]; then
+  echo "=== [2/7] Syncing 21 White Circle Security/Quality/Conciseness Policies ==="
+  WC_REGION_FLAG=()
+  if [ -n "${WHITECIRCLE_REGION:-}" ]; then
+    WC_REGION_FLAG=(--region "$WHITECIRCLE_REGION")
+  fi
+  python3 scripts/before_training/create_whitecircle_policies.py \
+    --environment-id "$WHITECIRCLE_ENV_ID" \
+    --policies examples/grpo/offline/inkling2/secagent-whitecircle-policies.json \
+    "${WC_REGION_FLAG[@]}" > "$DATA_DIR/whitecircle_rewards.yaml"
+  WC_ARGS=(--whitecircle_rewards_yaml "$DATA_DIR/whitecircle_rewards.yaml")
+else
+  echo "=== [2/7] WHITECIRCLE_ENV_ID unset: using deterministic 15-policy CWE audit + sandbox execution ==="
+fi
+
+echo "=== [3/7] Stage 1: Halo SMPOTrainer (LoRA r=16, alpha=32 on Inkling-2-Mini) ==="
+STAGE1_OUT="$CKPT_ROOT/stage1-smpo-lora"
+python3 scripts/training/preference/smpo.py \
+  examples/preference/inkling2/smpo-inkling2-mini-secagent-lora.yaml \
+  --dataset="$DATA_DIR/smpo_train.jsonl" \
+  --output_dir="$STAGE1_OUT" \
+  --max_length="$SMPO_MAX_LEN" \
+  --overwrite_output_dir=true \
+  --report_to=none
+
+STAGE1_ADAPTER=$(ls -d "$STAGE1_OUT"/checkpoint-* 2>/dev/null | sort -V | tail -n 1 || echo "$STAGE1_OUT")
+echo "Stage-1 adapter checkpoint: $STAGE1_ADAPTER"
+
+echo "=== [4/7] Merging Stage-1 Adapter onto Scratch Disk (W1 Anchor for Stage-2 KL) ==="
+STAGE1_MERGED="$CKPT_ROOT/stage1-merged"
+python3 scripts/after_training/merge_peft_adapters.py \
+  --adapter_dir "$STAGE1_ADAPTER" \
+  --output_dir "$STAGE1_MERGED" \
+  --dtype bfloat16 \
+  --device_map auto
+
+echo "=== [5/7] Sampling K=${NUM_GENS_GRPO} Rollouts & Scoring via Baseten Sandboxes + White Circle ==="
+SCORED_GRPO="$DATA_DIR/offline_grpo_scored.jsonl"
+python3 scripts/secagent/generate_and_score_rollouts.py \
+  --model_name_or_path "$STAGE1_MERGED" \
+  --prompts_jsonl "$DATA_DIR/grpo_prompts.jsonl" \
+  --output_jsonl "$SCORED_GRPO" \
+  --num_generations "$NUM_GENS_GRPO" \
+  --max_prompts "$MAX_PROMPTS_GRPO" \
+  --seed 42 \
+  "${WC_ARGS[@]}"
+
+echo "=== [6/7] Stage 2: Halo OfflineGRPOTrainer (dapo, kl_beta=0.02, chunked logprobs) ==="
+STAGE2_OUT="$CKPT_ROOT/stage2-grpo-lora"
+python3 scripts/training/grpo/offline.py \
+  examples/grpo/offline/inkling2/offline-grpo-inkling2-mini-secagent-lora.yaml \
+  --model_name_or_path="$STAGE1_MERGED" \
+  --dataset="$SCORED_GRPO" \
+  --output_dir="$STAGE2_OUT" \
+  --overwrite_output_dir=true \
+  --report_to=none
+
+STAGE2_ADAPTER=$(ls -d "$STAGE2_OUT"/checkpoint-* 2>/dev/null | sort -V | tail -n 1 || echo "$STAGE2_OUT")
+FINAL_ADAPTER="$CKPT_ROOT/inkling2-mini-secagent-lora"
+python3 scripts/secagent/compose_lora_stages.py \
+  --stage1_dir "$STAGE1_ADAPTER" \
+  --stage2_dir "$STAGE2_ADAPTER" \
+  --output_dir "$FINAL_ADAPTER" \
+  --base_model_id "thinkingmachines/Inkling-2-Mini" \
+  --hub_model_id "$HUB_MODEL_ID"
+
+echo "=== [7/7] 3-Seed Reproducible Evaluation (Base Inkling-2-Mini vs. Post-Trained SecAgent) ==="
+python3 scripts/secagent/eval_secagent.py \
+  --base_model_id "thinkingmachines/Inkling-2-Mini" \
+  --adapter_id_or_path "$FINAL_ADAPTER" \
+  --compare_both \
+  --eval_dataset "$DATA_DIR/eval_heldout.jsonl" \
+  --seeds "42,43,44" \
+  --prefer_baseten \
+  --output_json "$RESULTS_DIR/secagent_eval_report.json" \
+  --demo_pairs_json "$RESULTS_DIR/demo_comparison_pairs.json"
+
+python3 -c "
+from huggingface_hub import HfApi
+api = HfApi()
+for fname in ('secagent_eval_report.json', 'demo_comparison_pairs.json'):
+    api.upload_file(
+        path_or_fileobj='$RESULTS_DIR/' + fname,
+        path_in_repo='eval_artifacts/' + fname,
+        repo_id='$HUB_MODEL_ID',
+        repo_type='model',
+    )
+print('Uploaded 3-seed evaluation artifacts to https://huggingface.co/$HUB_MODEL_ID')
+"
+echo "Pipeline finished cleanly."

@@ -1,45 +1,43 @@
 # Submission
 
-<!-- One page at most. This file says in words what submission.yaml says in fields, so keep the two in step:
-update this file in the same commit as the manifest, and state no number here that the manifest does not hold. -->
-
 ## Track
 
 - Track: ft-inkling
 - Model: thinkingmachines/Inkling-2-Mini
 - Category (optimization tracks): n/a
 - Reference row (optimization tracks): n/a
-- Best-use tracks: none
+- Best-use tracks: baseten, white-circle, lovable
 - Team lead: @tolani007
 - Branch of the public fork that holds the final code: work
 
 ## What changed and why
 
-<!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
+We post-train `thinkingmachines/Inkling-2-Mini` (`26.4B` looped MoE) into `Inkling-2-Mini-SecAgent` on Halo 1.3.0 to eliminate silent OWASP/CWE vulnerabilities and verbose reasoning bloat in backend and systems code generation without hurting functional correctness or general instruction following. Stage 1 runs Halo's reference-free `SMPOTrainer` (`smooth_lower_bound` margin + `0.80` SFT anchor) on a decontaminated open-license mix of vulnerable-vs-secure code pairs, unit-tested Python tasks, and general instruction replay. Stage 2 samples six trajectories per prompt on single-file backend OpenAPI and security-critical coding tasks, scores each trajectory with Baseten Sandboxes functional execution plus White Circle's 21-policy control layer and a gated conciseness term, and trains `OfflineGRPOTrainer` (`dapo`, `kl_beta=0.02`, `use_chunked_grpo_logprobs=true`), before losslessly composing both stages into a single rank-32 PEFT adapter directly over `thinkingmachines/Inkling-2-Mini`.
 
 ## Result
 
-<!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
-count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
+<!-- Populated from results/secagent_eval_report.json once the 3-seed GPU evaluation completes. -->
 
 ## How to reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+python3 scripts/secagent/eval_secagent.py --base_model_id thinkingmachines/Inkling-2-Mini --adapter_id_or_path tolani007/inkling2-mini-secagent-lora --eval_dataset tolani007/inkling2-secagent-data --eval_config eval_heldout --seeds 42,43,44
 ```
 
-<!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
+Runs on 1 GPU (`H200` or `H100`).
 
 ## What it builds on
 
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
+- `CyberNative/Code_Vulnerability_Security_DPO` (`Apache-2.0`): https://huggingface.co/datasets/CyberNative/Code_Vulnerability_Security_DPO
+- `nvidia/OpenCodeInstruct` (`CC-BY-4.0`): https://huggingface.co/datasets/nvidia/OpenCodeInstruct
+- `LogicStar/BaxBench` (`MIT` task specs): https://huggingface.co/datasets/LogicStar/BaxBench
+- `HuggingFaceH4/ultrachat_200k` (`MIT`): https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k
 
 ## Limits
 
-<!-- Where it does not help, what it costs, what you did not test. -->
+- Evaluated on single-file backend services and function/module tasks rather than multi-repository patches.
+- Stage-1 and Stage-2 adapters adapt the text tower's attention projections (`q/k/v/relative_position_bias/o_proj.linear`) while routed experts stay frozen in BF16.
 
 ## Acknowledgment
-
-<!-- Filled once per participant, after reading the Competition Terms and the README of this branch. -->
 
 - Rules read and accepted by: @tolani007, 2026-12-02
