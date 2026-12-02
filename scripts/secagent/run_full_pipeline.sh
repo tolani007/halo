@@ -141,15 +141,24 @@ python3 scripts/secagent/eval_secagent.py \
   --demo_pairs_json "$RESULTS_DIR/demo_comparison_pairs.json"
 
 python3 -c "
+import os
 from huggingface_hub import HfApi
-api = HfApi()
-for fname in ('secagent_eval_report.json', 'demo_comparison_pairs.json'):
-    api.upload_file(
-        path_or_fileobj='$RESULTS_DIR/' + fname,
-        path_in_repo='eval_artifacts/' + fname,
-        repo_id='$HUB_MODEL_ID',
-        repo_type='model',
-    )
-print('Uploaded 3-seed evaluation artifacts to https://huggingface.co/$HUB_MODEL_ID')
+tok = os.environ.get('HF_TOKEN', '').strip()
+if tok:
+    try:
+        api = HfApi(token=tok)
+        api.create_repo(repo_id='$HUB_MODEL_ID', repo_type='model', private=True, exist_ok=True)
+        for fname in ('secagent_eval_report.json', 'demo_comparison_pairs.json'):
+            api.upload_file(
+                path_or_fileobj='$RESULTS_DIR/' + fname,
+                path_in_repo='eval_artifacts/' + fname,
+                repo_id='$HUB_MODEL_ID',
+                repo_type='model',
+            )
+        print('Uploaded 3-seed evaluation artifacts to https://huggingface.co/$HUB_MODEL_ID')
+    except Exception as exc:
+        print(f'[Warning] Optional Hub upload of eval_artifacts skipped ({exc}); local files are in $RESULTS_DIR')
+else:
+    print('HF_TOKEN unset; local 3-seed evaluation artifacts saved in $RESULTS_DIR')
 "
 echo "Pipeline finished cleanly."

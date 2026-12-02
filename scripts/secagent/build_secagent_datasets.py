@@ -4,12 +4,14 @@
 import argparse
 import ast
 import json
+import os
 import random
 from pathlib import Path
 from typing import Any
 
 from datasets import Dataset, DatasetDict, load_dataset
 from huggingface_hub import HfApi
+from huggingface_hub.errors import HfHubHTTPError
 
 from scripts.secagent.security_audit import (
     audit_completion,
@@ -501,25 +503,46 @@ def main() -> None:
         print(f"Logged dataset curation summary & preview table to W&B: {wandb_url}")
 
     if args.hub_dataset_id:
+        hf_tok = os.environ.get("HF_TOKEN", "").strip()
+        if not hf_tok:
+            print(
+                f"[Warning] HF_TOKEN is not set in environment; skipping Hub push to {args.hub_dataset_id}. "
+                f"Local splits in {args.output_dir} are complete and ready for training."
+            )
+            return
         private = not args.public_hub
-        api = HfApi()
-        api.create_repo(repo_id=args.hub_dataset_id, repo_type="dataset", private=private, exist_ok=True)
-        smpo_dd = DatasetDict(
-            {
-                "train": Dataset.from_list(smpo_train),
-                "validation": Dataset.from_list(smpo_val),
-            }
-        )
-        smpo_dd.push_to_hub(args.hub_dataset_id, config_name="smpo", private=private)
-        Dataset.from_list(clean_grpo).push_to_hub(args.hub_dataset_id, config_name="grpo_prompts", private=private)
-        Dataset.from_list(eval_suite).push_to_hub(args.hub_dataset_id, config_name="eval_heldout", private=private)
-        api.upload_file(
-            path_or_fileobj=(args.output_dir / "README.md"),
-            path_in_repo="README.md",
-            repo_id=args.hub_dataset_id,
-            repo_type="dataset",
-        )
-        print(f"Uploaded dataset configs (smpo, grpo_prompts, eval_heldout) to https://huggingface.co/datasets/{args.hub_dataset_id}")
+        api = HfApi(token=hf_tok)
+        try:
+            api.create_repo(repo_id=args.hub_dataset_id, repo_type="dataset", private=private, exist_ok=True)
+            smpo_dd = DatasetDict(
+                {
+                    "train": Dataset.from_list(smpo_train),
+                    "validation": Dataset.from_list(smpo_val),
+                }
+            )
+            smpo_dd.push_to_hub(args.hub_dataset_id, config_name="smpo", private=private, token=hf_tok)
+            Dataset.from_list(clean_grpo).push_to_hub(
+                args.hub_dataset_id, config_name="grpo_prompts", private=private, token=hf_tok
+            )
+            Dataset.from_list(eval_suite).push_to_hub(
+                args.hub_dataset_id, config_name="eval_heldout", private=private, token=hf_tok
+            )
+            api.upload_file(
+                path_or_fileobj=(args.output_dir / "README.md"),
+                path_in_repo="README.md",
+                repo_id=args.hub_dataset_id,
+                repo_type="dataset",
+            )
+            print(
+                f"Uploaded dataset configs (smpo, grpo_prompts, eval_heldout) to "
+                f"https://huggingface.co/datasets/{args.hub_dataset_id}"
+            )
+        except HfHubHTTPError as exc:
+            print(
+                f"[Warning] Hugging Face Hub upload to {args.hub_dataset_id} returned {exc.response.status_code} "
+                f"(check that HF_TOKEN in Colab Secrets has Write permissions and Notebook access ON). "
+                f"Local dataset splits in {args.output_dir} are saved and ready for training."
+            )
 
 
 if __name__ == "__main__":

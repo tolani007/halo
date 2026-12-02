@@ -3,10 +3,12 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 from huggingface_hub import HfApi
+from huggingface_hub.errors import HfHubHTTPError
 from safetensors.torch import load_file, save_file
 import torch
 
@@ -233,15 +235,28 @@ def main() -> None:
         print(f"Logged LoRA composition parity check to W&B: {wandb_url}")
 
     if args.hub_model_id:
+        hf_tok = os.environ.get("HF_TOKEN", "").strip()
+        if not hf_tok:
+            print(
+                f"[Warning] HF_TOKEN unset; composed adapter saved locally at {args.output_dir} "
+                f"(skipping upload to {args.hub_model_id})."
+            )
+            return
         private = not args.public_hub
-        api = HfApi()
-        api.create_repo(repo_id=args.hub_model_id, repo_type="model", private=private, exist_ok=True)
-        api.upload_folder(
-            folder_path=str(args.output_dir),
-            repo_id=args.hub_model_id,
-            repo_type="model",
-        )
-        print(f"Uploaded composed adapter to https://huggingface.co/{args.hub_model_id}")
+        api = HfApi(token=hf_tok)
+        try:
+            api.create_repo(repo_id=args.hub_model_id, repo_type="model", private=private, exist_ok=True)
+            api.upload_folder(
+                folder_path=str(args.output_dir),
+                repo_id=args.hub_model_id,
+                repo_type="model",
+            )
+            print(f"Uploaded composed adapter to https://huggingface.co/{args.hub_model_id}")
+        except HfHubHTTPError as exc:
+            print(
+                f"[Warning] Hub upload to {args.hub_model_id} returned {exc.response.status_code}; "
+                f"composed adapter remains saved locally at {args.output_dir}."
+            )
 
 
 if __name__ == "__main__":
