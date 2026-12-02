@@ -35,6 +35,31 @@ _ATTENTION_CLASSES = (
 # SM100's 227 KiB of shared memory per block. fp32 inputs keep the defaults, whose fp32 accumulation these tiles drop.
 _KERNEL_OPTIONS = {"BLOCK_M1": 32, "BLOCK_N1": 64, "BLOCK_M2": 64, "BLOCK_N2": 32}
 
+# SM120 (RTX PRO 6000 Blackwell / Colab G4) caps opt-in shared memory at 99 KiB (101,376 bytes) per block, which both
+# Inductor's default forward tiles (128x64, 3 stages = 128 KiB) and 64-row backward tiles exceed.
+_SM120_SHARED_MEM_FLOOR_BYTES = 163_840
+_SM120_KERNEL_OPTIONS = {
+    "BLOCK_M": 64,
+    "BLOCK_N": 32,
+    "BLOCK_M1": 32,
+    "BLOCK_N1": 32,
+    "BLOCK_M2": 32,
+    "BLOCK_N2": 32,
+    "num_warps": 4,
+    "num_stages": 2,
+}
+
+
+def _select_kernel_options(query: torch.Tensor) -> dict[str, int] | None:
+    """Return device-constant FlexAttention tile options (smaller tiles on <160 KiB shared-memory GPUs like SM120)."""
+    if query.dtype == torch.float32:
+        return None
+    if query.is_cuda:
+        optin_smem = torch.cuda.get_device_properties(query.device).shared_memory_per_block_optin
+        if 0 < optin_smem < _SM120_SHARED_MEM_FLOOR_BYTES:
+            return _SM120_KERNEL_OPTIONS
+    return _KERNEL_OPTIONS
+
 # FlexAttention's block-sparsity tile.
 _TILE = 128
 # Dynamo specializes an axis of size 1, so every call is one row of more than one tile: a batch runs row by row, and a
@@ -222,7 +247,7 @@ def inkling2_relative_flex_attention(
                 scale=scaling,
                 enable_gqa=key.shape[1] != query.shape[1],
                 return_aux=AuxRequest(lse=True),
-                kernel_options=None if query.dtype == torch.float32 else _KERNEL_OPTIONS,
+                kernel_options=_select_kernel_options(query),
             )
             outputs.append(out)
             normalizers.append(aux.lse)

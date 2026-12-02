@@ -36,12 +36,19 @@ fi
 mkdir -p "$DATA_DIR" "$CKPT_ROOT" "$RESULTS_DIR"
 
 GPU_MEM_GB=$(python3 -c "import torch; print(int(torch.cuda.get_device_properties(0).total_memory / (1024**3)) if torch.cuda.is_available() else 0)")
+GPU_NAME=$(python3 -c "import torch; print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')")
 if [ "$GPU_MEM_GB" -gt 0 ] && [ "$GPU_MEM_GB" -lt 90 ]; then
-  SMPO_MAX_LEN=4096
-  echo "[Preflight] Detected ${GPU_MEM_GB} GiB GPU (<90 GiB, e.g. H100 80GB): setting SMPO max_length=${SMPO_MAX_LEN}"
+  # 80 GB class (e.g. H100): SMPO forwards [chosen, rejected] together, so 2x2560 keeps peak <75 GiB.
+  SMPO_MAX_LEN=2560
+  echo "[Preflight] Detected ${GPU_NAME} (${GPU_MEM_GB} GiB <90 GiB): setting SMPO max_length=${SMPO_MAX_LEN}"
+elif [ "$GPU_MEM_GB" -ge 90 ] && [ "$GPU_MEM_GB" -lt 125 ]; then
+  # 96 GB class (e.g. Colab G4 = NVIDIA RTX PRO 6000 Blackwell 96 GB): 2x3584 peaks ~82 GiB (~13 GiB headroom).
+  SMPO_MAX_LEN=3584
+  echo "[Preflight] Detected ${GPU_NAME} (${GPU_MEM_GB} GiB 96GB-class): setting SMPO max_length=${SMPO_MAX_LEN}"
 else
+  # 141+ GB class (e.g. H200 / B200 / B300)
   SMPO_MAX_LEN=6144
-  echo "[Preflight] Detected ${GPU_MEM_GB} GiB GPU: keeping SMPO max_length=${SMPO_MAX_LEN}"
+  echo "[Preflight] Detected ${GPU_NAME} (${GPU_MEM_GB} GiB): keeping SMPO max_length=${SMPO_MAX_LEN}"
 fi
 
 echo "=== [1/7] Curating & Decontaminating Open Hugging Face Datasets ==="
@@ -118,6 +125,9 @@ python3 scripts/secagent/compose_lora_stages.py \
   --output_dir "$FINAL_ADAPTER" \
   --base_model_id "thinkingmachines/Inkling-2-Mini" \
   --hub_model_id "$HUB_MODEL_ID"
+
+# Free the ~53 GB temporary Stage-1 merged checkpoint now that Stage 1 + Stage 2 are composed over base.
+rm -rf "$STAGE1_MERGED"
 
 echo "=== [7/7] 3-Seed Reproducible Evaluation (Base Inkling-2-Mini vs. Post-Trained SecAgent) ==="
 python3 scripts/secagent/eval_secagent.py \

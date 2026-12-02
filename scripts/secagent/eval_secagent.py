@@ -19,6 +19,17 @@ from scripts.secagent.security_audit import has_degenerate_repetition
 from scripts.secagent.wandb_tracking import log_eval_report_to_wandb
 
 
+def map_manifest_hardware_label(gpu_name: str) -> str:
+    """Map a raw CUDA device string to the exact Halo Competition submission.yaml hardware enum."""
+    upper = gpu_name.upper()
+    if "6000" in upper:
+        return "RTX 6000 PRO"
+    for allowed in ("B300", "B200", "H200", "H100"):
+        if allowed in upper:
+            return allowed
+    return gpu_name
+
+
 def load_eval_rows(source: str, *, config_name: str = "eval_heldout", max_tasks: int | None = None) -> list[dict[str, Any]]:
     """Load held-out evaluation tasks from either a local JSONL path or a public Hugging Face dataset ID."""
     candidate_path = Path(source)
@@ -251,6 +262,7 @@ def main() -> None:
         "base_model_id": args.base_model_id,
         "adapter_id_or_path": args.adapter_id_or_path,
         "hardware": gpu_name,
+        "manifest_hardware": map_manifest_hardware_label(gpu_name),
         "num_eval_tasks": len(eval_rows),
         "seeds": seeds,
         "temperature": args.temperature,

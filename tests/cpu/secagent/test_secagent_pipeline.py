@@ -199,6 +199,10 @@ def test_secagent_configs_and_policies_valid() -> None:
     assert grpo_yaml["num_eval_examples"] == 8
     assert grpo_yaml["report_to"] == "none"
 
+    manifest = yaml.safe_load((REPO_ROOT / "competition/submission.yaml").read_text(encoding="utf-8"))
+    assert manifest["run"]["hardware"] == "RTX 6000 PRO"
+    assert manifest["track"] == "ft-inkling"
+
     policies = json.loads(
         (REPO_ROOT / "examples/grpo/offline/inkling2/secagent-whitecircle-policies.json").read_text(encoding="utf-8")
     )
