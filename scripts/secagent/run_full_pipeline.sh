@@ -19,6 +19,20 @@ HUB_MODEL_ID="${SECAGENT_HUB_MODEL_ID:-$HUB_USER/inkling2-mini-secagent-lora}"
 MAX_PROMPTS_GRPO="${SECAGENT_GRPO_PROMPTS:-240}"
 NUM_GENS_GRPO="${SECAGENT_GRPO_GENS:-6}"
 
+# CoreWeave Forge Weights & Biases defaults (https://forge.coreweave.com/wandb/tolaniakinola-turing/halo).
+# Note: wandb 0.25.x defaults to api.wandb.ai unless WANDB_BASE_URL is explicitly set to CoreWeave Forge.
+export WANDB_BASE_URL="${WANDB_BASE_URL:-https://api.forge.coreweave.com}"
+export WANDB_ENTITY="${WANDB_ENTITY:-tolaniakinola-turing}"
+export WANDB_PROJECT="${WANDB_PROJECT:-halo}"
+export SECAGENT_WANDB_GROUP="${SECAGENT_WANDB_GROUP:-inkling2-mini-secagent-$(date -u +%Y%m%d-%H%M%S)}"
+if [ -n "${WANDB_API_KEY:-}" ]; then
+  REPORT_TO="wandb"
+  echo "[Preflight] W&B tracking ENABLED -> https://forge.coreweave.com/wandb/${WANDB_ENTITY}/${WANDB_PROJECT} (group: ${SECAGENT_WANDB_GROUP})"
+else
+  REPORT_TO="none"
+  echo "[Preflight] WANDB_API_KEY unset -> running with --report_to=none (air-gapped safe)"
+fi
+
 mkdir -p "$DATA_DIR" "$CKPT_ROOT" "$RESULTS_DIR"
 
 GPU_MEM_GB=$(python3 -c "import torch; print(int(torch.cuda.get_device_properties(0).total_memory / (1024**3)) if torch.cuda.is_available() else 0)")
@@ -62,7 +76,7 @@ python3 scripts/training/preference/smpo.py \
   --output_dir="$STAGE1_OUT" \
   --max_length="$SMPO_MAX_LEN" \
   --overwrite_output_dir=true \
-  --report_to=none
+  --report_to="$REPORT_TO"
 
 STAGE1_ADAPTER=$(ls -d "$STAGE1_OUT"/checkpoint-* 2>/dev/null | sort -V | tail -n 1 || echo "$STAGE1_OUT")
 echo "Stage-1 adapter checkpoint: $STAGE1_ADAPTER"
@@ -94,7 +108,7 @@ python3 scripts/training/grpo/offline.py \
   --dataset="$SCORED_GRPO" \
   --output_dir="$STAGE2_OUT" \
   --overwrite_output_dir=true \
-  --report_to=none
+  --report_to="$REPORT_TO"
 
 STAGE2_ADAPTER=$(ls -d "$STAGE2_OUT"/checkpoint-* 2>/dev/null | sort -V | tail -n 1 || echo "$STAGE2_OUT")
 FINAL_ADAPTER="$CKPT_ROOT/inkling2-mini-secagent-lora"

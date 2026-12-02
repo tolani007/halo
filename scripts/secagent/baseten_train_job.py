@@ -13,6 +13,7 @@ Required Baseten Workspace Secrets (Baseten UI -> Settings -> Secrets):
   - hf_access_token      : Your Hugging Face Read/Write token
   - whitecircle_api_key  : Your White Circle API key (wc-...)
   - baseten_api_key      : Your Baseten API key (for BasetenSandbox execution)
+  - wandb_api_key        : Your CoreWeave Forge W&B API key (logs to forge.coreweave.com/wandb/tolaniakinola-turing/halo)
 """
 
 from pathlib import Path
@@ -36,6 +37,10 @@ training_runtime = definitions.Runtime(
         "HF_TOKEN": definitions.SecretReference(name="hf_access_token"),
         "WHITECIRCLE_API_KEY": definitions.SecretReference(name="whitecircle_api_key"),
         "BASETEN_API_KEY": definitions.SecretReference(name="baseten_api_key"),
+        "WANDB_API_KEY": definitions.SecretReference(name="wandb_api_key"),
+        "WANDB_BASE_URL": "https://api.forge.coreweave.com",
+        "WANDB_ENTITY": "tolaniakinola-turing",
+        "WANDB_PROJECT": "halo",
         "HALO_DATA_ROOT": "/tmp/halo_secagent",
         "HF_HOME": "/tmp/halo_secagent/hf",
         "HF_DATASETS_CACHE": "/tmp/halo_secagent/hf/datasets",

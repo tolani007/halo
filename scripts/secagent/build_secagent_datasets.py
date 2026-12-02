@@ -16,6 +16,7 @@ from scripts.secagent.security_audit import (
     decontaminate_rows,
     detect_security_violations,
 )
+from scripts.secagent.wandb_tracking import log_dataset_curation_to_wandb
 
 SYSTEM_PROMPT = (
     "You are a principal security-focused software engineer. Write complete, runnable, concise, "
@@ -434,6 +435,7 @@ def main() -> None:
         help="Optional Hugging Face dataset repo (e.g. tolani007/inkling2-secagent-data) to push privately.",
     )
     parser.add_argument("--public_hub", action="store_true", help="Push Hub dataset as public (use at final cutoff).")
+    parser.add_argument("--no_wandb", action="store_true", help="Disable optional CoreWeave Forge W&B logging.")
     args = parser.parse_args()
 
     print("[1/5] Loading BaxBench scenario-isolated splits...")
@@ -484,10 +486,19 @@ def main() -> None:
         },
         "removed_contaminated": removed_smpo + removed_grpo,
     }
-    (args.output_dir / "manifest_stats.json").write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
+    manifest_file = args.output_dir / "manifest_stats.json"
+    manifest_file.write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
     card_md = build_dataset_card(stats)
     (args.output_dir / "README.md").write_text(card_md, encoding="utf-8")
     print(f"[5/5] Saved clean splits to {args.output_dir}: {json.dumps(stats)}")
+    wandb_url = log_dataset_curation_to_wandb(
+        stats,
+        eval_suite,
+        manifest_path=manifest_file,
+        enabled=not args.no_wandb,
+    )
+    if wandb_url:
+        print(f"Logged dataset curation summary & preview table to W&B: {wandb_url}")
 
     if args.hub_dataset_id:
         private = not args.public_hub

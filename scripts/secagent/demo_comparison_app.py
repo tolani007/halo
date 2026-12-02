@@ -205,7 +205,9 @@ def build_demo_ui(
     headline_md = (
         "# Inkling-2-Mini-SecAgent vs. Untouched Inkling-2-Mini (`ft-inkling`)\n"
         "Post-trained on **White Circle Halo 1.3.0** (`SMPOTrainer` → `OfflineGRPOTrainer` with **Baseten Sandboxes** + "
-        "**White Circle 21-Policy Control Layer**) to eliminate OWASP/CWE vulnerabilities and verbose token bloat."
+        "**White Circle 21-Policy Control Layer**) to eliminate OWASP/CWE vulnerabilities and verbose token bloat.\n"
+        "**Experiment Telemetry:** [CoreWeave Forge Weights & Biases (`tolaniakinola-turing/halo`)]"
+        "(https://forge.coreweave.com/wandb/tolaniakinola-turing/halo)"
     )
     if eval_report and "baseline" in eval_report and "secagent" in eval_report:
         b_sum = eval_report["baseline"]

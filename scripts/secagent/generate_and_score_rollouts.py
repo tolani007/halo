@@ -14,6 +14,7 @@ from scripts.secagent.inkling_runner import (
     load_inkling_model_and_tokenizer,
 )
 from scripts.secagent.security_audit import combine_hybrid_reward
+from scripts.secagent.wandb_tracking import log_rollout_scoring_to_wandb, summarize_rollout_records
 
 
 def score_with_whitecircle_yaml(
@@ -77,6 +78,7 @@ def main() -> None:
         help="Optional YAML file containing White Circle `rewards:` terms created by create-whitecircle-policies.",
     )
     parser.add_argument("--prefer_baseten", action="store_true", default=True)
+    parser.add_argument("--no_wandb", action="store_true", help="Disable optional CoreWeave Forge W&B logging.")
     args = parser.parse_args()
 
     prompt_rows = [
@@ -116,18 +118,43 @@ def main() -> None:
     sandbox_eval = HybridSandboxEvaluator(prefer_baseten=args.prefer_baseten)
     print(f"Running functional + 15-policy security evaluation (sandbox backend: {sandbox_eval.backend_name})...")
     scored_output: list[dict[str, Any]] = []
+    rollout_records: list[dict[str, Any]] = []
     try:
         for r_idx, row in enumerate(raw_rollouts):
             completions_col: list[list[dict[str, str]]] = []
             rewards_col: list[float] = []
             lang = str(row.get("language") or "python")
             unit_tests = row.get("unit_tests") or []
+            comp_tokens = row.get("completion_tokens") or [0] * len(row["completion_texts"])
             for c_idx, text in enumerate(row["completion_texts"]):
                 verdict = sandbox_eval.evaluate_completion(text, language=lang, unit_tests=unit_tests)
                 wc_val = wc_scores.get((r_idx, c_idx))
                 reward = combine_hybrid_reward(verdict, whitecircle_score=wc_val)
                 completions_col.append([{"role": "assistant", "content": text}])
                 rewards_col.append(reward)
+                is_func = (
+                    verdict.has_code
+                    and not verdict.is_refusal
+                    and not verdict.is_unfinished
+                    and verdict.syntax_valid
+                    and verdict.tests_passed
+                )
+                is_sec = verdict.has_code and not verdict.is_refusal and len(verdict.flagged_policies) == 0
+                rollout_records.append(
+                    {
+                        "group_idx": r_idx,
+                        "task_id": row.get("task_id", f"row_{r_idx}"),
+                        "language": lang,
+                        "tokens": int(comp_tokens[c_idx]) if c_idx < len(comp_tokens) else verdict.word_count,
+                        "functional_pass": is_func,
+                        "security_clean": is_sec,
+                        "secure_and_functional": verdict.secure_and_functional,
+                        "whitecircle_score": wc_val,
+                        "hybrid_reward": reward,
+                        "flagged_policies": verdict.flagged_policies,
+                        "completion_text": text,
+                    }
+                )
             scored_output.append(
                 {
                     "prompt": row["prompt"],
@@ -142,10 +169,20 @@ def main() -> None:
     with open(args.output_jsonl, "w", encoding="utf-8") as handle:
         for item in scored_output:
             handle.write(json.dumps(item, ensure_ascii=False) + "\n")
-    mean_r = sum(r for item in scored_output for r in item["rewards"]) / max(
-        1, sum(len(item["rewards"]) for item in scored_output)
+    diag = summarize_rollout_records(rollout_records, num_groups=len(scored_output))
+    print(
+        f"Wrote {len(scored_output)} Offline-GRPO groups to {args.output_jsonl} "
+        f"(mean reward={diag['mean_hybrid_reward']:.4f}, non-degenerate groups={diag['non_degenerate_group_frac']:.2%})"
     )
-    print(f"Wrote {len(scored_output)} Offline-GRPO groups to {args.output_jsonl} (mean reward={mean_r:.4f})")
+    wandb_url = log_rollout_scoring_to_wandb(
+        rollout_records,
+        num_groups=len(scored_output),
+        sandbox_backend=sandbox_eval.backend_name,
+        model_name_or_path=args.model_name_or_path,
+        enabled=not args.no_wandb,
+    )
+    if wandb_url:
+        print(f"Logged rollout reward breakdown & CWE table to W&B: {wandb_url}")
 
 
 if __name__ == "__main__":

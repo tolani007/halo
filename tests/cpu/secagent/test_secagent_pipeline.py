@@ -24,6 +24,19 @@ from scripts.secagent.security_audit import (
     extract_code_block,
     run_python_unit_tests_local,
 )
+from scripts.secagent.wandb_tracking import (
+    DEFAULT_WANDB_BASE_URL,
+    DEFAULT_WANDB_DASHBOARD_URL,
+    DEFAULT_WANDB_ENTITY,
+    DEFAULT_WANDB_PROJECT,
+    configure_wandb_env,
+    is_wandb_enabled,
+    log_dataset_curation_to_wandb,
+    log_eval_report_to_wandb,
+    log_lora_composition_to_wandb,
+    log_rollout_scoring_to_wandb,
+    summarize_rollout_records,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -170,9 +183,21 @@ def test_secagent_configs_and_policies_valid() -> None:
     assert smpo_yaml["model_name_or_path"] == "thinkingmachines/Inkling-2-Mini"
     assert smpo_yaml["pad_token"] == "<|endoftext|>"
     assert smpo_yaml["loss_type"] == "smooth_lower_bound"
+    assert smpo_yaml["project_name"] == "halo"
+    assert smpo_yaml["run_name"] == "inkling2-secagent-stage1-smpo"
+    assert smpo_yaml["generate_eval_examples"] is True
+    assert smpo_yaml["num_eval_examples"] == 8
+    assert smpo_yaml["report_to"] == "none"
+
     assert grpo_yaml["loss_type"] == "dapo"
     assert grpo_yaml["use_chunked_grpo_logprobs"] is True
     assert grpo_yaml["kl_beta"] == 0.02
+    assert grpo_yaml["project_name"] == "halo"
+    assert grpo_yaml["run_name"] == "inkling2-secagent-stage2-offline-grpo"
+    assert grpo_yaml["enable_efficiency_metrics"] is True
+    assert grpo_yaml["generate_eval_examples"] is True
+    assert grpo_yaml["num_eval_examples"] == 8
+    assert grpo_yaml["report_to"] == "none"
 
     policies = json.loads(
         (REPO_ROOT / "examples/grpo/offline/inkling2/secagent-whitecircle-policies.json").read_text(encoding="utf-8")
@@ -183,3 +208,72 @@ def test_secagent_configs_and_policies_valid() -> None:
         for spec in group_items:
             assert spec.get("name") and spec.get("flagged_content") and spec.get("allowed_content")
             assert fields is not None
+
+
+def test_coreweave_forge_wandb_defaults_and_airgapped_noop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify CoreWeave Forge W&B env defaults and zero-network no-op behavior when WANDB_API_KEY is unset."""
+    for key in ("WANDB_API_KEY", "WANDB_BASE_URL", "WANDB_ENTITY", "WANDB_PROJECT", "WANDB_DISABLED", "WANDB_MODE"):
+        monkeypatch.delenv(key, raising=False)
+
+    cfg = configure_wandb_env()
+    assert cfg["base_url"] == DEFAULT_WANDB_BASE_URL == "https://api.forge.coreweave.com"
+    assert cfg["entity"] == DEFAULT_WANDB_ENTITY == "tolaniakinola-turing"
+    assert cfg["project"] == DEFAULT_WANDB_PROJECT == "halo"
+    assert cfg["dashboard_url"] == DEFAULT_WANDB_DASHBOARD_URL
+    assert not is_wandb_enabled()
+
+    # Air-gapped judge reruns have no WANDB_API_KEY; every W&B helper must return None cleanly without network calls.
+    sample_stats = {
+        "seed": 42,
+        "smpo_train_count": 100,
+        "smpo_val_count": 10,
+        "grpo_prompts_count": 50,
+        "eval_count": 20,
+        "eval_breakdown": {"baxbench_heldout": 10, "opencode_unit_tested": 10},
+        "removed_contaminated": 3,
+    }
+    assert log_dataset_curation_to_wandb(sample_stats, []) is None
+    assert log_lora_composition_to_wandb(
+        {"stage1_r": 16, "stage2_r": 16, "composed_r": 32, "composed_alpha": 64, "size_mb": 61.5, "max_parity_rel_error": 0.0}
+    ) is None
+    assert log_eval_report_to_wandb({"base_model_id": "thinkingmachines/Inkling-2-Mini"}) is None
+
+    rollout_recs = [
+        {
+            "group_idx": 0,
+            "task_id": "t1",
+            "language": "python",
+            "tokens": 140,
+            "functional_pass": True,
+            "security_clean": True,
+            "secure_and_functional": True,
+            "whitecircle_score": 1.0,
+            "hybrid_reward": 0.98,
+            "flagged_policies": (),
+            "completion_text": "def ok(): return 1",
+        },
+        {
+            "group_idx": 0,
+            "task_id": "t1",
+            "language": "python",
+            "tokens": 220,
+            "functional_pass": True,
+            "security_clean": False,
+            "secure_and_functional": False,
+            "whitecircle_score": 0.2,
+            "hybrid_reward": 0.49,
+            "flagged_policies": ("sql_injection",),
+            "completion_text": "SELECT * FROM u",
+        },
+    ]
+    roll_sum = summarize_rollout_records(rollout_recs, num_groups=1)
+    assert roll_sum["non_degenerate_group_frac"] == 1.0
+    assert roll_sum["cwe_counts"] == {"sql_injection": 1}
+    assert roll_sum["secure_and_functional_pct"] == 50.0
+    assert log_rollout_scoring_to_wandb(
+        rollout_recs, num_groups=1, sandbox_backend="local_subprocess", model_name_or_path="stage1"
+    ) is None
+
+    monkeypatch.setenv("WANDB_API_KEY", "test_forge_key_placeholder")
+    assert is_wandb_enabled()
+    assert not is_wandb_enabled(enabled=False)

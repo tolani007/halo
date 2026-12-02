@@ -16,6 +16,7 @@ from scripts.secagent.inkling_runner import (
     load_inkling_model_and_tokenizer,
 )
 from scripts.secagent.security_audit import has_degenerate_repetition
+from scripts.secagent.wandb_tracking import log_eval_report_to_wandb
 
 
 def load_eval_rows(source: str, *, config_name: str = "eval_heldout", max_tasks: int | None = None) -> list[dict[str, Any]]:
@@ -232,6 +233,7 @@ def main() -> None:
     parser.add_argument("--prefer_baseten", action="store_true", default=False)
     parser.add_argument("--output_json", type=Path, default=Path("results/secagent_eval_report.json"))
     parser.add_argument("--demo_pairs_json", type=Path, default=Path("results/demo_comparison_pairs.json"))
+    parser.add_argument("--no_wandb", action="store_true", help="Disable optional CoreWeave Forge W&B logging.")
     args = parser.parse_args()
 
     seeds = [int(s.strip()) for s in args.seeds.split(",") if s.strip()]
@@ -255,6 +257,7 @@ def main() -> None:
         "max_new_tokens": args.max_new_tokens,
         "sandbox_backend": sandbox.backend_name,
     }
+    demo_pairs: list[dict[str, Any]] | None = None
     try:
         if args.compare_both and args.adapter_id_or_path:
             base_runs: list[dict[str, float]] = []
@@ -362,6 +365,15 @@ def main() -> None:
     args.output_json.parent.mkdir(parents=True, exist_ok=True)
     args.output_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"Saved evaluation report to {args.output_json}")
+    wandb_url = log_eval_report_to_wandb(
+        report,
+        demo_pairs,
+        report_path=args.output_json,
+        pairs_path=args.demo_pairs_json if demo_pairs else None,
+        enabled=not args.no_wandb,
+    )
+    if wandb_url:
+        print(f"Logged 3-seed Baseline vs. SecAgent comparison & artifacts to W&B: {wandb_url}")
 
 
 if __name__ == "__main__":

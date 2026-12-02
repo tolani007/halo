@@ -10,6 +10,8 @@ from huggingface_hub import HfApi
 from safetensors.torch import load_file, save_file
 import torch
 
+from scripts.secagent.wandb_tracking import log_lora_composition_to_wandb
+
 
 def compose_adapter_tensors(
     stage1_tensors: dict[str, torch.Tensor],
@@ -206,6 +208,7 @@ def main() -> None:
     parser.add_argument("--base_model_id", type=str, default="thinkingmachines/Inkling-2-Mini")
     parser.add_argument("--hub_model_id", type=str, default=None, help="Optional HF repo ID to upload adapter.")
     parser.add_argument("--public_hub", action="store_true", help="Publish Hub model repo publicly.")
+    parser.add_argument("--no_wandb", action="store_true", help="Disable optional CoreWeave Forge W&B logging.")
     args = parser.parse_args()
 
     summary = compose_lora_directories(
@@ -218,8 +221,16 @@ def main() -> None:
     (args.output_dir / "README.md").write_text(
         build_model_card(args.base_model_id, card_repo, summary), encoding="utf-8"
     )
-    (args.output_dir / "composition_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    comp_json = args.output_dir / "composition_summary.json"
+    comp_json.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(f"Composed exact rank-{summary['composed_r']} adapter ({summary['size_mb']} MB): {json.dumps(summary)}")
+    wandb_url = log_lora_composition_to_wandb(
+        summary,
+        composition_json_path=comp_json,
+        enabled=not args.no_wandb,
+    )
+    if wandb_url:
+        print(f"Logged LoRA composition parity check to W&B: {wandb_url}")
 
     if args.hub_model_id:
         private = not args.public_hub

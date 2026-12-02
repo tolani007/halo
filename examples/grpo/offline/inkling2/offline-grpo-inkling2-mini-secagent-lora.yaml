@@ -51,11 +51,19 @@ num_train_epochs: 1.0
 seed: 42
 
 # --- Checkpointing & Logging ---
+# Project targets https://forge.coreweave.com/wandb/tolaniakinola-turing/halo when WANDB_API_KEY is set
+# (run_full_pipeline.sh passes --report_to=wandb automatically; static default stays 'none' for air-gapped reruns).
+project_name: halo
+run_name: inkling2-secagent-stage2-offline-grpo
 output_dir: checkpoints/secagent-stage2-grpo-lora
 save_strategy: steps
 save_steps: 100
 eval_strategy: steps
 eval_steps: 50
+generate_eval_examples: true
+num_eval_examples: 8
+enable_efficiency_metrics: true
+enable_moe_metrics: true
 save_total_limit: 2
 save_only_model: true
 logging_steps: 5

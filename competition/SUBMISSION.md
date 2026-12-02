@@ -32,6 +32,7 @@ Runs on 1 GPU (`H100`).
 - `nvidia/OpenCodeInstruct` (`CC-BY-4.0`): https://huggingface.co/datasets/nvidia/OpenCodeInstruct
 - `LogicStar/BaxBench` (`MIT` task specs): https://huggingface.co/datasets/LogicStar/BaxBench
 - `HuggingFaceH4/ultrachat_200k` (`MIT`): https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k
+- CoreWeave Forge Weights & Biases experiment tracking: https://forge.coreweave.com/wandb/tolaniakinola-turing/halo
 
 ## Limits
 
