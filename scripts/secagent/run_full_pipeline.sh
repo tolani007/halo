@@ -80,7 +80,7 @@ if [ -n "${WHITECIRCLE_API_KEY:-}" ] && [ -n "${WHITECIRCLE_ENV_ID:-}" ]; then
     WC_ARGS=(--whitecircle_rewards_yaml "$DATA_DIR/whitecircle_rewards.yaml")
   else
     rm -f "$DATA_DIR/whitecircle_rewards.yaml.tmp"
-    echo "[Warning] White Circle policy sync returned 403/error for WHITECIRCLE_ENV_ID='${WHITECIRCLE_ENV_ID}'; continuing with deterministic 15-policy CWE audit + Baseten Sandbox."
+    echo "[Warning] White Circle policy sync returned 403/error (verify WHITECIRCLE_ENV_ID is your Environment UUID, not API key); continuing with deterministic 15-policy CWE audit + Baseten Sandbox."
   fi
 else
   echo "=== [2/7] WHITECIRCLE_ENV_ID unset: using deterministic 15-policy CWE audit + sandbox execution ==="
