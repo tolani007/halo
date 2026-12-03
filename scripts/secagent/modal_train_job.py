@@ -148,6 +148,88 @@ def run_on_b200(hub_user: str = "tolani007", grpo_prompts: int = 160, grpo_gens:
     return _execute_pipeline(hub_user=hub_user, grpo_prompts=grpo_prompts, grpo_gens=grpo_gens)
 
 
+@app.function(
+    image=hopper_image,
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name(SECRET_NAME)],
+    timeout=1800,
+)
+def sync_hub_repos(hub_user: str = "tolani007", make_public: bool = False) -> dict[str, str]:
+    """Upload curated dataset splits, rank-32 LoRA adapter, and 3-seed eval artifacts from Modal Volume to HF Hub."""
+    import json  # noqa: PLC0415
+    import os  # noqa: PLC0415
+
+    from datasets import Dataset, DatasetDict  # noqa: PLC0415
+    from huggingface_hub import HfApi  # noqa: PLC0415
+
+    token = os.environ.get("HF_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError("HF_TOKEN is empty inside Modal secret 'secagent-secrets'.")
+
+    private = not make_public
+    api = HfApi(token=token)
+    dataset_repo = f"{hub_user}/inkling2-secagent-data"
+    model_repo = f"{hub_user}/inkling2-mini-secagent-lora"
+
+    data_dir = Path("/mnt/halo/secagent/data")
+    adapter_dir = Path("/mnt/halo/secagent/checkpoints/inkling2-mini-secagent-lora")
+    results_dir = Path("/mnt/halo/secagent/results")
+
+    def _read_jsonl(path: Path) -> list[dict]:
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    api.create_repo(repo_id=dataset_repo, repo_type="dataset", private=private, exist_ok=True)
+    if make_public:
+        api.update_repo_visibility(repo_id=dataset_repo, repo_type="dataset", private=False)
+    smpo_dd = DatasetDict(
+        {
+            "train": Dataset.from_list(_read_jsonl(data_dir / "smpo_train.jsonl")),
+            "validation": Dataset.from_list(_read_jsonl(data_dir / "smpo_val.jsonl")),
+        }
+    )
+    smpo_dd.push_to_hub(dataset_repo, config_name="smpo", private=private, token=token)
+    Dataset.from_list(_read_jsonl(data_dir / "grpo_prompts.jsonl")).push_to_hub(
+        dataset_repo, config_name="grpo_prompts", private=private, token=token
+    )
+    Dataset.from_list(_read_jsonl(data_dir / "eval_heldout.jsonl")).push_to_hub(
+        dataset_repo, config_name="eval_heldout", private=private, token=token
+    )
+    if (data_dir / "offline_grpo_scored.jsonl").exists():
+        Dataset.from_list(_read_jsonl(data_dir / "offline_grpo_scored.jsonl")).push_to_hub(
+            dataset_repo, config_name="offline_grpo_scored", private=private, token=token
+        )
+    if (data_dir / "README.md").exists():
+        api.upload_file(
+            path_or_fileobj=str(data_dir / "README.md"),
+            path_in_repo="README.md",
+            repo_id=dataset_repo,
+            repo_type="dataset",
+        )
+
+    api.create_repo(repo_id=model_repo, repo_type="model", private=private, exist_ok=True)
+    if make_public:
+        api.update_repo_visibility(repo_id=model_repo, repo_type="model", private=False)
+    api.upload_folder(
+        folder_path=str(adapter_dir),
+        repo_id=model_repo,
+        repo_type="model",
+    )
+    for fname in ("secagent_eval_report.json", "demo_comparison_pairs.json"):
+        fpath = results_dir / fname
+        if fpath.exists():
+            api.upload_file(
+                path_or_fileobj=str(fpath),
+                path_in_repo=f"eval_artifacts/{fname}",
+                repo_id=model_repo,
+                repo_type="model",
+            )
+    return {
+        "dataset_url": f"https://huggingface.co/datasets/{dataset_repo}",
+        "model_url": f"https://huggingface.co/{model_repo}",
+        "visibility": "public" if make_public else "private",
+    }
+
+
 @app.local_entrypoint()
 def main(
     gpu: str = "H200",

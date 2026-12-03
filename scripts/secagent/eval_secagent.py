@@ -349,6 +349,11 @@ def main() -> None:
                         "baseline": report["baseline"]["mean_generated_tokens"],
                         "value": report["secagent"]["mean_generated_tokens"],
                     },
+                    {
+                        "label": "tokens_per_second",
+                        "baseline": report["baseline"]["tokens_per_second"],
+                        "value": report["secagent"]["tokens_per_second"],
+                    },
                 ],
             }
             demo_pairs = build_demo_comparison_pairs(first_base_recs, first_tuned_recs)

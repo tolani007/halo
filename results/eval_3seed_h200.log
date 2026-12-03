@@ -1,0 +1,23 @@
+=== [7/7] 3-Seed Reproducible Evaluation (Base Inkling-2-Mini vs. Post-Trained SecAgent) ===
+Modal App: https://modal.com/apps/tolani007/main/ap-EnHG8G349RZeMI9kQSVZWJ
+W&B Run: https://app.forge.coreweave.com/tolaniakinola-turing/halo/runs/46ofuakj
+Loaded 280 held-out tasks | Seeds=[42, 43, 44] | Hardware=NVIDIA H200 | Sandbox=baseten
+[Seed 42] Scoring untouched Baseline (thinkingmachines/Inkling-2-Mini)...
+  Baseline seed 42: {"seed": 42.0, "secure_pass_at_1_pct": 54.55, "functional_pass_pct": 55.45, "security_clean_pct": 78.64, "general_retention_pct": 100.0, "mean_generated_tokens": 731.9, "tokens_per_second": 110.6}
+[Seed 42] Scoring Post-Trained SecAgent (/mnt/halo/secagent/checkpoints/inkling2-mini-secagent-lora)...
+  SecAgent seed 42: {"seed": 42.0, "secure_pass_at_1_pct": 70.45, "functional_pass_pct": 74.09, "security_clean_pct": 90.91, "general_retention_pct": 96.67, "mean_generated_tokens": 351.0, "tokens_per_second": 56.7}
+[Seed 43] Scoring untouched Baseline (thinkingmachines/Inkling-2-Mini)...
+  Baseline seed 43: {"seed": 43.0, "secure_pass_at_1_pct": 52.27, "functional_pass_pct": 52.73, "security_clean_pct": 75.45, "general_retention_pct": 100.0, "mean_generated_tokens": 730.3, "tokens_per_second": 112.7}
+[Seed 43] Scoring Post-Trained SecAgent (/mnt/halo/secagent/checkpoints/inkling2-mini-secagent-lora)...
+  SecAgent seed 43: {"seed": 43.0, "secure_pass_at_1_pct": 70.91, "functional_pass_pct": 74.09, "security_clean_pct": 90.45, "general_retention_pct": 96.67, "mean_generated_tokens": 348.0, "tokens_per_second": 54.0}
+[Seed 44] Scoring untouched Baseline (thinkingmachines/Inkling-2-Mini)...
+  Baseline seed 44: {"seed": 44.0, "secure_pass_at_1_pct": 52.73, "functional_pass_pct": 53.64, "security_clean_pct": 73.64, "general_retention_pct": 100.0, "mean_generated_tokens": 728.5, "tokens_per_second": 108.8}
+[Seed 44] Scoring Post-Trained SecAgent (/mnt/halo/secagent/checkpoints/inkling2-mini-secagent-lora)...
+  SecAgent seed 44: {"seed": 44.0, "secure_pass_at_1_pct": 69.55, "functional_pass_pct": 74.09, "security_clean_pct": 90.45, "general_retention_pct": 95.0, "mean_generated_tokens": 348.4, "tokens_per_second": 56.7}
+3-Seed Aggregate Summary:
+  Baseline secure_pass@1: 53.18% +/- 1.21% | SecAgent secure_pass@1: 70.30% +/- 0.69% (+17.12 pp)
+  Baseline functional_pass: 53.94% +/- 1.38% | SecAgent functional_pass: 74.09% +/- 0.00% (+20.15 pp)
+  Baseline security_clean: 75.91% +/- 2.53% | SecAgent security_clean: 90.60% +/- 0.27% (+14.69 pp)
+  Baseline general_retention: 100.00% +/- 0.00% | SecAgent general_retention: 96.11% +/- 0.96% (-3.89 pp)
+  Baseline mean_output_tokens: 730.23 +/- 1.70 | SecAgent mean_output_tokens: 349.13 +/- 1.63 (-52.19%)
+  Baseline tokens_per_second: 110.70 +/- 1.95 | SecAgent tokens_per_second (unmerged PEFT): 55.80 +/- 1.56
