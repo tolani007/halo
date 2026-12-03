@@ -113,7 +113,11 @@ def main() -> None:
     wc_scores: dict[tuple[int, int], float] = {}
     if args.whitecircle_rewards_yaml and args.whitecircle_rewards_yaml.exists():
         print(f"Scoring completions via White Circle API ({args.whitecircle_rewards_yaml})...")
-        wc_scores = score_with_whitecircle_yaml(raw_rollouts, args.whitecircle_rewards_yaml)
+        try:
+            wc_scores = score_with_whitecircle_yaml(raw_rollouts, args.whitecircle_rewards_yaml)
+        except Exception as exc:
+            print(f"[Warning] White Circle API scoring failed softly ({exc}); using 15-policy CWE + Sandbox rewards.")
+            wc_scores = {}
 
     sandbox_eval = HybridSandboxEvaluator(prefer_baseten=args.prefer_baseten)
     print(f"Running functional + 15-policy security evaluation (sandbox backend: {sandbox_eval.backend_name})...")

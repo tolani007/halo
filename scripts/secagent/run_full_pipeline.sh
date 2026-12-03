@@ -66,11 +66,22 @@ if [ -n "${WHITECIRCLE_API_KEY:-}" ] && [ -n "${WHITECIRCLE_ENV_ID:-}" ]; then
   if [ -n "${WHITECIRCLE_REGION:-}" ]; then
     WC_REGION_FLAG=(--region "$WHITECIRCLE_REGION")
   fi
-  python3 scripts/before_training/create_whitecircle_policies.py \
-    --environment-id "$WHITECIRCLE_ENV_ID" \
-    --policies examples/grpo/offline/inkling2/secagent-whitecircle-policies.json \
-    "${WC_REGION_FLAG[@]}" > "$DATA_DIR/whitecircle_rewards.yaml"
-  WC_ARGS=(--whitecircle_rewards_yaml "$DATA_DIR/whitecircle_rewards.yaml")
+  if python3 scripts/before_training/create_whitecircle_policies.py \
+      --environment-id "$WHITECIRCLE_ENV_ID" \
+      --policies examples/grpo/offline/inkling2/secagent-whitecircle-policies.json \
+      "${WC_REGION_FLAG[@]}" > "$DATA_DIR/whitecircle_rewards.yaml.tmp"; then
+    mv "$DATA_DIR/whitecircle_rewards.yaml.tmp" "$DATA_DIR/whitecircle_rewards.yaml"
+    WC_ARGS=(--whitecircle_rewards_yaml "$DATA_DIR/whitecircle_rewards.yaml")
+  elif [ -z "${WHITECIRCLE_REGION:-}" ] && python3 scripts/before_training/create_whitecircle_policies.py \
+      --environment-id "$WHITECIRCLE_ENV_ID" \
+      --policies examples/grpo/offline/inkling2/secagent-whitecircle-policies.json \
+      --region eu > "$DATA_DIR/whitecircle_rewards.yaml.tmp"; then
+    mv "$DATA_DIR/whitecircle_rewards.yaml.tmp" "$DATA_DIR/whitecircle_rewards.yaml"
+    WC_ARGS=(--whitecircle_rewards_yaml "$DATA_DIR/whitecircle_rewards.yaml")
+  else
+    rm -f "$DATA_DIR/whitecircle_rewards.yaml.tmp"
+    echo "[Warning] White Circle policy sync returned 403/error for WHITECIRCLE_ENV_ID='${WHITECIRCLE_ENV_ID}'; continuing with deterministic 15-policy CWE audit + Baseten Sandbox."
+  fi
 else
   echo "=== [2/7] WHITECIRCLE_ENV_ID unset: using deterministic 15-policy CWE audit + sandbox execution ==="
 fi
@@ -95,7 +106,11 @@ else
   echo "Stage 1 already completed ($STAGE1_OUT/.secagent_done present); skipping."
 fi
 
-STAGE1_ADAPTER=$(ls -d "$STAGE1_OUT"/checkpoint-* 2>/dev/null | sort -V | tail -n 1 || echo "$STAGE1_OUT")
+if [ -f "$STAGE1_OUT/adapter_model.safetensors" ]; then
+  STAGE1_ADAPTER="$STAGE1_OUT"
+else
+  STAGE1_ADAPTER=$(ls -d "$STAGE1_OUT"/checkpoint-* 2>/dev/null | sort -V | tail -n 1 || echo "$STAGE1_OUT")
+fi
 echo "Stage-1 adapter checkpoint: $STAGE1_ADAPTER"
 
 FINAL_ADAPTER="$CKPT_ROOT/inkling2-mini-secagent-lora"
@@ -144,7 +159,11 @@ open('$RUNTIME_GRPO_YAML', 'w').write(yaml.safe_dump(cfg, sort_keys=False))
     touch "$STAGE2_OUT/.secagent_done"
   fi
 
-  STAGE2_ADAPTER=$(ls -d "$STAGE2_OUT"/checkpoint-* 2>/dev/null | sort -V | tail -n 1 || echo "$STAGE2_OUT")
+  if [ -f "$STAGE2_OUT/adapter_model.safetensors" ]; then
+    STAGE2_ADAPTER="$STAGE2_OUT"
+  else
+    STAGE2_ADAPTER=$(ls -d "$STAGE2_OUT"/checkpoint-* 2>/dev/null | sort -V | tail -n 1 || echo "$STAGE2_OUT")
+  fi
   python3 scripts/secagent/compose_lora_stages.py \
     --stage1_dir "$STAGE1_ADAPTER" \
     --stage2_dir "$STAGE2_ADAPTER" \
