@@ -16,8 +16,19 @@ RESULTS_DIR="${SECAGENT_RESULTS_DIR:-$SCRATCH_ROOT/results}"
 HUB_USER="${SECAGENT_HUB_USER:-tolani007}"
 HUB_DATASET_ID="${SECAGENT_HUB_DATASET_ID:-$HUB_USER/inkling2-secagent-data}"
 HUB_MODEL_ID="${SECAGENT_HUB_MODEL_ID:-$HUB_USER/inkling2-mini-secagent-lora}"
-MAX_PROMPTS_GRPO="${SECAGENT_GRPO_PROMPTS:-240}"
+MAX_PROMPTS_GRPO="${SECAGENT_GRPO_PROMPTS:-160}"
 NUM_GENS_GRPO="${SECAGENT_GRPO_GENS:-6}"
+
+commit_modal_volume() {
+  python3 -c "
+try:
+    import modal
+    modal.Volume.from_name('halo-secagent-runs').commit()
+    print('[Modal Volume] Committed halo-secagent-runs state.')
+except Exception:
+    pass
+" 2>/dev/null || true
+}
 
 # CoreWeave Forge Weights & Biases defaults (https://forge.coreweave.com/wandb/tolaniakinola-turing/halo).
 # Note: wandb 0.25.x defaults to api.wandb.ai unless WANDB_BASE_URL is explicitly set to CoreWeave Forge.
@@ -40,15 +51,21 @@ GPU_NAME=$(python3 -c "import torch; print(torch.cuda.get_device_name(0) if torc
 if [ "$GPU_MEM_GB" -gt 0 ] && [ "$GPU_MEM_GB" -lt 90 ]; then
   # 80 GB class (e.g. H100): SMPO forwards [chosen, rejected] together, so 2x2560 keeps peak <75 GiB.
   SMPO_MAX_LEN=2560
-  echo "[Preflight] Detected ${GPU_NAME} (${GPU_MEM_GB} GiB <90 GiB): setting SMPO max_length=${SMPO_MAX_LEN}"
+  ROLLOUT_BATCH=4
+  EVAL_BATCH=12
+  echo "[Preflight] Detected ${GPU_NAME} (${GPU_MEM_GB} GiB <90 GiB): SMPO max_length=${SMPO_MAX_LEN}, rollout_batch=${ROLLOUT_BATCH}"
 elif [ "$GPU_MEM_GB" -ge 90 ] && [ "$GPU_MEM_GB" -lt 125 ]; then
-  # 96 GB class (e.g. Colab G4 = NVIDIA RTX PRO 6000 Blackwell 96 GB): 2x3584 peaks ~82 GiB (~13 GiB headroom).
+  # 96 GB class (e.g. RTX PRO 6000 Blackwell 96 GB): 2x3584 peaks ~82 GiB (~13 GiB headroom).
   SMPO_MAX_LEN=3584
-  echo "[Preflight] Detected ${GPU_NAME} (${GPU_MEM_GB} GiB 96GB-class): setting SMPO max_length=${SMPO_MAX_LEN}"
+  ROLLOUT_BATCH=6
+  EVAL_BATCH=16
+  echo "[Preflight] Detected ${GPU_NAME} (${GPU_MEM_GB} GiB 96GB-class): SMPO max_length=${SMPO_MAX_LEN}, rollout_batch=${ROLLOUT_BATCH}"
 else
-  # 141+ GB class (e.g. H200 / B200 / B300)
+  # 141+ GB class (e.g. H200 / B200 / B300): 88+ GiB free VRAM above 52.8 GB model allows wide parallel decode!
   SMPO_MAX_LEN=6144
-  echo "[Preflight] Detected ${GPU_NAME} (${GPU_MEM_GB} GiB): keeping SMPO max_length=${SMPO_MAX_LEN}"
+  ROLLOUT_BATCH=8
+  EVAL_BATCH=20
+  echo "[Preflight] Detected ${GPU_NAME} (${GPU_MEM_GB} GiB): SMPO max_length=${SMPO_MAX_LEN}, rollout_batch=${ROLLOUT_BATCH}, eval_batch=${EVAL_BATCH}"
 fi
 
 echo "=== [1/7] Curating & Decontaminating Open Hugging Face Datasets ==="
@@ -102,6 +119,7 @@ open('$RUNTIME_SMPO_YAML', 'w').write(yaml.safe_dump(cfg, sort_keys=False))
 "
   python3 scripts/training/preference/smpo.py "$RUNTIME_SMPO_YAML"
   touch "$STAGE1_OUT/.secagent_done"
+  commit_modal_volume
 else
   echo "Stage 1 already completed ($STAGE1_OUT/.secagent_done present); skipping."
 fi
@@ -124,6 +142,7 @@ if [ ! -f "$FINAL_ADAPTER/adapter_model.safetensors" ]; then
       --dtype bfloat16 \
       --device_map auto
     touch "$STAGE1_MERGED/.secagent_done"
+    commit_modal_volume
   fi
 
   echo "=== [5/7] Sampling K=${NUM_GENS_GRPO} Rollouts & Scoring via Baseten Sandboxes + White Circle ==="
@@ -134,9 +153,12 @@ if [ ! -f "$FINAL_ADAPTER/adapter_model.safetensors" ]; then
       --prompts_jsonl "$DATA_DIR/grpo_prompts.jsonl" \
       --output_jsonl "$SCORED_GRPO" \
       --num_generations "$NUM_GENS_GRPO" \
+      --batch_size "$ROLLOUT_BATCH" \
       --max_prompts "$MAX_PROMPTS_GRPO" \
+      --max_new_tokens 1024 \
       --seed 42 \
       "${WC_ARGS[@]}"
+    commit_modal_volume
   else
     echo "Scored rollouts already exist at $SCORED_GRPO; reusing."
   fi
@@ -173,6 +195,7 @@ open('$RUNTIME_GRPO_YAML', 'w').write(yaml.safe_dump(cfg, sort_keys=False))
 
   # Free the ~53 GB temporary Stage-1 merged checkpoint now that Stage 1 + Stage 2 are composed over base.
   rm -rf "$STAGE1_MERGED"
+  commit_modal_volume
 else
   echo "Composed rank-32 adapter already exists at $FINAL_ADAPTER; skipping Stages 4-6."
 fi
@@ -184,9 +207,12 @@ python3 scripts/secagent/eval_secagent.py \
   --compare_both \
   --eval_dataset "$DATA_DIR/eval_heldout.jsonl" \
   --seeds "42,43,44" \
+  --batch_size "$EVAL_BATCH" \
+  --max_new_tokens 768 \
   --prefer_baseten \
   --output_json "$RESULTS_DIR/secagent_eval_report.json" \
   --demo_pairs_json "$RESULTS_DIR/demo_comparison_pairs.json"
+commit_modal_volume
 
 python3 -c "
 import os

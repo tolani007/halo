@@ -119,7 +119,7 @@ def _execute_pipeline(hub_user: str, grpo_prompts: int, grpo_gens: int) -> dict[
     secrets=[modal.Secret.from_name(SECRET_NAME)],
     timeout=8 * 3600,
 )
-def run_on_h200(hub_user: str = "tolani007", grpo_prompts: int = 240, grpo_gens: int = 6) -> dict[str, str]:
+def run_on_h200(hub_user: str = "tolani007", grpo_prompts: int = 160, grpo_gens: int = 6) -> dict[str, str]:
     """Run full SecAgent pipeline on 1x NVIDIA H200 (141 GB HBM3e, Hopper image)."""
     return _execute_pipeline(hub_user=hub_user, grpo_prompts=grpo_prompts, grpo_gens=grpo_gens)
 
@@ -131,7 +131,7 @@ def run_on_h200(hub_user: str = "tolani007", grpo_prompts: int = 240, grpo_gens:
     secrets=[modal.Secret.from_name(SECRET_NAME)],
     timeout=8 * 3600,
 )
-def run_on_h100(hub_user: str = "tolani007", grpo_prompts: int = 240, grpo_gens: int = 6) -> dict[str, str]:
+def run_on_h100(hub_user: str = "tolani007", grpo_prompts: int = 160, grpo_gens: int = 6) -> dict[str, str]:
     """Run full SecAgent pipeline on 1x NVIDIA H100 (80 GB HBM3, Hopper image)."""
     return _execute_pipeline(hub_user=hub_user, grpo_prompts=grpo_prompts, grpo_gens=grpo_gens)
 
@@ -143,7 +143,7 @@ def run_on_h100(hub_user: str = "tolani007", grpo_prompts: int = 240, grpo_gens:
     secrets=[modal.Secret.from_name(SECRET_NAME)],
     timeout=8 * 3600,
 )
-def run_on_b200(hub_user: str = "tolani007", grpo_prompts: int = 240, grpo_gens: int = 6) -> dict[str, str]:
+def run_on_b200(hub_user: str = "tolani007", grpo_prompts: int = 160, grpo_gens: int = 6) -> dict[str, str]:
     """Run full SecAgent pipeline on 1x NVIDIA B200 (180 GB HBM3e, Blackwell image)."""
     return _execute_pipeline(hub_user=hub_user, grpo_prompts=grpo_prompts, grpo_gens=grpo_gens)
 
@@ -152,7 +152,7 @@ def run_on_b200(hub_user: str = "tolani007", grpo_prompts: int = 240, grpo_gens:
 def main(
     gpu: str = "H200",
     hub_user: str = "tolani007",
-    grpo_prompts: int = 240,
+    grpo_prompts: int = 160,
     grpo_gens: int = 6,
 ) -> None:
     """CLI entrypoint selecting H200 (default, 141 GB), B200 (180 GB), or H100 (80 GB)."""
