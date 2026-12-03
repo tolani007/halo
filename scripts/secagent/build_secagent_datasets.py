@@ -434,7 +434,7 @@ def main() -> None:
         "--hub_dataset_id",
         type=str,
         default=None,
-        help="Optional Hugging Face dataset repo (e.g. tolani007/inkling2-secagent-data) to push privately.",
+        help="Optional Hugging Face dataset repo (e.g. focustiki/inkling2-secagent-data) to push privately.",
     )
     parser.add_argument("--public_hub", action="store_true", help="Push Hub dataset as public (use at final cutoff).")
     parser.add_argument("--no_wandb", action="store_true", help="Disable optional CoreWeave Forge W&B logging.")

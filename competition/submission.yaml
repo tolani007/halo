@@ -54,7 +54,7 @@ base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "python3 scripts/secagent/eval_secagent.py --base_model_id thinkingmachines/Inkling-2-Mini --adapter_id_or_path tolani007/inkling2-mini-secagent-lora --compare_both --eval_dataset tolani007/inkling2-secagent-data --eval_config eval_heldout --seeds 42,43,44 --batch_size 20 --max_new_tokens 768 --no_wandb --output_json /tmp/secagent_eval_report.json --demo_pairs_json /tmp/demo_comparison_pairs.json"
+  command: "python3 scripts/secagent/eval_secagent.py --base_model_id thinkingmachines/Inkling-2-Mini --adapter_id_or_path focustiki/inkling2-mini-secagent-lora --compare_both --eval_dataset focustiki/inkling2-secagent-data --eval_config eval_heldout --seeds 42,43,44 --batch_size 20 --max_new_tokens 768 --no_wandb --output_json /tmp/secagent_eval_report.json --demo_pairs_json /tmp/demo_comparison_pairs.json"
   config: "examples/grpo/offline/inkling2/offline-grpo-inkling2-mini-secagent-lora.yaml"
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "H200"  # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
@@ -108,14 +108,14 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: "https://huggingface.co/tolani007/inkling2-mini-secagent-lora"
+  checkpoint: "https://huggingface.co/focustiki/inkling2-mini-secagent-lora"
   recipe: "examples/grpo/offline/inkling2/offline-grpo-inkling2-mini-secagent-lora.yaml"
   command: "bash scripts/secagent/run_full_pipeline.sh"
-  dataset: "https://huggingface.co/datasets/tolani007/inkling2-secagent-data"
+  dataset: "https://huggingface.co/datasets/focustiki/inkling2-secagent-data"
   dataset_code: "scripts/secagent/build_secagent_datasets.py"
   generated_with: ["Modal: thinkingmachines/Inkling-2-Mini"]
-  eval_command: "python3 scripts/secagent/eval_secagent.py --base_model_id thinkingmachines/Inkling-2-Mini --adapter_id_or_path tolani007/inkling2-mini-secagent-lora --compare_both --eval_dataset tolani007/inkling2-secagent-data --eval_config eval_heldout --seeds 42,43,44 --batch_size 20 --max_new_tokens 768 --no_wandb --output_json /tmp/secagent_eval_report.json --demo_pairs_json /tmp/demo_comparison_pairs.json"
-  eval_data: "https://huggingface.co/datasets/tolani007/inkling2-secagent-data"
+  eval_command: "python3 scripts/secagent/eval_secagent.py --base_model_id thinkingmachines/Inkling-2-Mini --adapter_id_or_path focustiki/inkling2-mini-secagent-lora --compare_both --eval_dataset focustiki/inkling2-secagent-data --eval_config eval_heldout --seeds 42,43,44 --batch_size 20 --max_new_tokens 768 --no_wandb --output_json /tmp/secagent_eval_report.json --demo_pairs_json /tmp/demo_comparison_pairs.json"
+  eval_data: "https://huggingface.co/datasets/focustiki/inkling2-secagent-data"
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 

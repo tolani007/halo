@@ -271,7 +271,7 @@ def main() -> None:
     parser.add_argument("--eval_report_json", type=Path, default=Path("results/secagent_eval_report.json"))
     parser.add_argument("--enable_live_gpu", action="store_true", help="Load base + adapter on 1 GPU for live prompts.")
     parser.add_argument("--base_model_id", type=str, default="thinkingmachines/Inkling-2-Mini")
-    parser.add_argument("--adapter_id_or_path", type=str, default="tolani007/inkling2-mini-secagent-lora")
+    parser.add_argument("--adapter_id_or_path", type=str, default="focustiki/inkling2-mini-secagent-lora")
     parser.add_argument("--port", type=int, default=7860)
     parser.add_argument("--share", action="store_true", help="Create a public .gradio.live share URL (ideal in Colab).")
     args = parser.parse_args()

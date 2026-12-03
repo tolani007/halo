@@ -45,7 +45,7 @@ training_runtime = definitions.Runtime(
         "HF_HOME": "/tmp/halo_secagent/hf",
         "HF_DATASETS_CACHE": "/tmp/halo_secagent/hf/datasets",
         "TMPDIR": "/tmp/halo_secagent/tmp",
-        "SECAGENT_HUB_USER": "tolani007",
+        "SECAGENT_HUB_USER": "focustiki",
     },
     cache_config=definitions.CacheConfig(enabled=True),
     checkpointing_config=definitions.CheckpointingConfig(enabled=True),

@@ -24,5 +24,6 @@ if [ -n "${WC_ENV_VAL}" ]; then
 fi
 
 modal secret create --force secagent-secrets "${ARGS[@]}"
+modal secret create --force secagent-hf-token "HF_TOKEN=${HF_VAL}"
 echo "Modal secret 'secagent-secrets' saved! Launch training now with:"
 echo "  modal run --detach scripts/secagent/modal_train_job.py --gpu H200"

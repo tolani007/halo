@@ -30,7 +30,7 @@ Untouched `thinkingmachines/Inkling-2-Mini` often emits unsafe APIs or uses its 
 ## How to reproduce
 
 ```bash
-python3 scripts/secagent/eval_secagent.py --base_model_id thinkingmachines/Inkling-2-Mini --adapter_id_or_path tolani007/inkling2-mini-secagent-lora --compare_both --eval_dataset tolani007/inkling2-secagent-data --eval_config eval_heldout --seeds 42,43,44 --batch_size 20 --max_new_tokens 768 --no_wandb --output_json /tmp/secagent_eval_report.json --demo_pairs_json /tmp/demo_comparison_pairs.json
+python3 scripts/secagent/eval_secagent.py --base_model_id thinkingmachines/Inkling-2-Mini --adapter_id_or_path focustiki/inkling2-mini-secagent-lora --compare_both --eval_dataset focustiki/inkling2-secagent-data --eval_config eval_heldout --seeds 42,43,44 --batch_size 20 --max_new_tokens 768 --no_wandb --output_json /tmp/secagent_eval_report.json --demo_pairs_json /tmp/demo_comparison_pairs.json
 ```
 
 Runs on `1` `H200` GPU in `198` minutes across both models and `3` seeds.

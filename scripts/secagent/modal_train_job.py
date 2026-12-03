@@ -26,6 +26,7 @@ HOPPER_IMAGE_URI = "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
 BLACKWELL_IMAGE_URI = "public.ecr.aws/whitecircle/halo:blackwell-1.3.0"
 VOLUME_NAME = "halo-secagent-runs"
 SECRET_NAME = "secagent-secrets"
+HF_SECRET_NAME = "secagent-hf-token"
 
 COMMON_ENV = {
     "PYTHONPATH": "/workspace",
@@ -40,7 +41,7 @@ COMMON_ENV = {
     "WANDB_BASE_URL": "https://api.forge.coreweave.com",
     "WANDB_ENTITY": "tolaniakinola-turing",
     "WANDB_PROJECT": "halo",
-    "SECAGENT_HUB_USER": "tolani007",
+    "SECAGENT_HUB_USER": "focustiki",
 }
 
 
@@ -119,7 +120,7 @@ def _execute_pipeline(hub_user: str, grpo_prompts: int, grpo_gens: int) -> dict[
     secrets=[modal.Secret.from_name(SECRET_NAME)],
     timeout=8 * 3600,
 )
-def run_on_h200(hub_user: str = "tolani007", grpo_prompts: int = 160, grpo_gens: int = 6) -> dict[str, str]:
+def run_on_h200(hub_user: str = "focustiki", grpo_prompts: int = 160, grpo_gens: int = 6) -> dict[str, str]:
     """Run full SecAgent pipeline on 1x NVIDIA H200 (141 GB HBM3e, Hopper image)."""
     return _execute_pipeline(hub_user=hub_user, grpo_prompts=grpo_prompts, grpo_gens=grpo_gens)
 
@@ -131,7 +132,7 @@ def run_on_h200(hub_user: str = "tolani007", grpo_prompts: int = 160, grpo_gens:
     secrets=[modal.Secret.from_name(SECRET_NAME)],
     timeout=8 * 3600,
 )
-def run_on_h100(hub_user: str = "tolani007", grpo_prompts: int = 160, grpo_gens: int = 6) -> dict[str, str]:
+def run_on_h100(hub_user: str = "focustiki", grpo_prompts: int = 160, grpo_gens: int = 6) -> dict[str, str]:
     """Run full SecAgent pipeline on 1x NVIDIA H100 (80 GB HBM3, Hopper image)."""
     return _execute_pipeline(hub_user=hub_user, grpo_prompts=grpo_prompts, grpo_gens=grpo_gens)
 
@@ -143,7 +144,7 @@ def run_on_h100(hub_user: str = "tolani007", grpo_prompts: int = 160, grpo_gens:
     secrets=[modal.Secret.from_name(SECRET_NAME)],
     timeout=8 * 3600,
 )
-def run_on_b200(hub_user: str = "tolani007", grpo_prompts: int = 160, grpo_gens: int = 6) -> dict[str, str]:
+def run_on_b200(hub_user: str = "focustiki", grpo_prompts: int = 160, grpo_gens: int = 6) -> dict[str, str]:
     """Run full SecAgent pipeline on 1x NVIDIA B200 (180 GB HBM3e, Blackwell image)."""
     return _execute_pipeline(hub_user=hub_user, grpo_prompts=grpo_prompts, grpo_gens=grpo_gens)
 
@@ -151,10 +152,10 @@ def run_on_b200(hub_user: str = "tolani007", grpo_prompts: int = 160, grpo_gens:
 @app.function(
     image=hopper_image,
     volumes={"/mnt/halo": volume},
-    secrets=[modal.Secret.from_name(SECRET_NAME)],
+    secrets=[modal.Secret.from_name(HF_SECRET_NAME)],
     timeout=1800,
 )
-def sync_hub_repos(hub_user: str = "tolani007", make_public: bool = False) -> dict[str, str]:
+def sync_hub_repos(hub_user: str = "auto", make_public: bool = False) -> dict[str, str]:
     """Upload curated dataset splits, rank-32 LoRA adapter, and 3-seed eval artifacts from Modal Volume to HF Hub."""
     import json  # noqa: PLC0415
     import os  # noqa: PLC0415
@@ -164,12 +165,22 @@ def sync_hub_repos(hub_user: str = "tolani007", make_public: bool = False) -> di
 
     token = os.environ.get("HF_TOKEN", "").strip()
     if not token:
-        raise RuntimeError("HF_TOKEN is empty inside Modal secret 'secagent-secrets'.")
+        raise RuntimeError(f"HF_TOKEN is empty inside Modal secret {HF_SECRET_NAME!r}.")
 
     private = not make_public
     api = HfApi(token=token)
-    dataset_repo = f"{hub_user}/inkling2-secagent-data"
-    model_repo = f"{hub_user}/inkling2-mini-secagent-lora"
+    who = api.whoami()
+    actual_user = str(who.get("name") or "")
+    org_names = {str(org.get("name")) for org in (who.get("orgs") or []) if org.get("name")}
+    allowed_namespaces = {actual_user} | org_names
+    if not hub_user or hub_user == "auto" or hub_user not in allowed_namespaces:
+        resolved_user = actual_user
+    else:
+        resolved_user = hub_user
+    print(f"Authenticated to Hugging Face Hub as {actual_user!r} (target namespace: {resolved_user!r})")
+
+    dataset_repo = f"{resolved_user}/inkling2-secagent-data"
+    model_repo = f"{resolved_user}/inkling2-mini-secagent-lora"
 
     data_dir = Path("/mnt/halo/secagent/data")
     adapter_dir = Path("/mnt/halo/secagent/checkpoints/inkling2-mini-secagent-lora")
@@ -178,62 +189,103 @@ def sync_hub_repos(hub_user: str = "tolani007", make_public: bool = False) -> di
     def _read_jsonl(path: Path) -> list[dict]:
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
-    api.create_repo(repo_id=dataset_repo, repo_type="dataset", private=private, exist_ok=True)
-    if make_public:
-        api.update_repo_visibility(repo_id=dataset_repo, repo_type="dataset", private=False)
-    smpo_dd = DatasetDict(
-        {
-            "train": Dataset.from_list(_read_jsonl(data_dir / "smpo_train.jsonl")),
-            "validation": Dataset.from_list(_read_jsonl(data_dir / "smpo_val.jsonl")),
-        }
-    )
-    smpo_dd.push_to_hub(dataset_repo, config_name="smpo", private=private, token=token)
-    Dataset.from_list(_read_jsonl(data_dir / "grpo_prompts.jsonl")).push_to_hub(
-        dataset_repo, config_name="grpo_prompts", private=private, token=token
-    )
-    Dataset.from_list(_read_jsonl(data_dir / "eval_heldout.jsonl")).push_to_hub(
-        dataset_repo, config_name="eval_heldout", private=private, token=token
-    )
-    if (data_dir / "offline_grpo_scored.jsonl").exists():
-        Dataset.from_list(_read_jsonl(data_dir / "offline_grpo_scored.jsonl")).push_to_hub(
-            dataset_repo, config_name="offline_grpo_scored", private=private, token=token
+    try:
+        api.create_repo(repo_id=dataset_repo, repo_type="dataset", private=private, exist_ok=True)
+        if make_public:
+            api.update_repo_visibility(repo_id=dataset_repo, repo_type="dataset", private=False)
+        smpo_dd = DatasetDict(
+            {
+                "train": Dataset.from_list(_read_jsonl(data_dir / "smpo_train.jsonl")),
+                "validation": Dataset.from_list(_read_jsonl(data_dir / "smpo_val.jsonl")),
+            }
         )
-    if (data_dir / "README.md").exists():
-        api.upload_file(
-            path_or_fileobj=str(data_dir / "README.md"),
-            path_in_repo="README.md",
-            repo_id=dataset_repo,
-            repo_type="dataset",
+        smpo_dd.push_to_hub(dataset_repo, config_name="smpo", private=private, token=token)
+        Dataset.from_list(_read_jsonl(data_dir / "grpo_prompts.jsonl")).push_to_hub(
+            dataset_repo, config_name="grpo_prompts", private=private, token=token
         )
-
-    api.create_repo(repo_id=model_repo, repo_type="model", private=private, exist_ok=True)
-    if make_public:
-        api.update_repo_visibility(repo_id=model_repo, repo_type="model", private=False)
-    api.upload_folder(
-        folder_path=str(adapter_dir),
-        repo_id=model_repo,
-        repo_type="model",
-    )
-    for fname in ("secagent_eval_report.json", "demo_comparison_pairs.json"):
-        fpath = results_dir / fname
-        if fpath.exists():
-            api.upload_file(
-                path_or_fileobj=str(fpath),
-                path_in_repo=f"eval_artifacts/{fname}",
-                repo_id=model_repo,
-                repo_type="model",
+        Dataset.from_list(_read_jsonl(data_dir / "eval_heldout.jsonl")).push_to_hub(
+            dataset_repo, config_name="eval_heldout", private=private, token=token
+        )
+        if (data_dir / "offline_grpo_scored.jsonl").exists():
+            Dataset.from_list(_read_jsonl(data_dir / "offline_grpo_scored.jsonl")).push_to_hub(
+                dataset_repo, config_name="offline_grpo_scored", private=private, token=token
             )
-    return {
+        if (data_dir / "README.md").exists():
+            ds_md = (data_dir / "README.md").read_text(encoding="utf-8").replace(
+                "tolani007/inkling2-secagent-data", dataset_repo
+            )
+            (data_dir / "README.md").write_text(ds_md, encoding="utf-8")
+            api.upload_file(
+                path_or_fileobj=str(data_dir / "README.md"),
+                path_in_repo="README.md",
+                repo_id=dataset_repo,
+                repo_type="dataset",
+            )
+
+        eval_report_path = results_dir / "secagent_eval_report.json"
+        readme_path = adapter_dir / "README.md"
+        if readme_path.exists():
+            current_md = readme_path.read_text(encoding="utf-8").replace(
+                "tolani007/inkling2-mini-secagent-lora", model_repo
+            )
+            if eval_report_path.exists() and "## 3-Seed Held-Out Evaluation" not in current_md:
+                ev = json.loads(eval_report_path.read_text(encoding="utf-8"))
+                b = ev.get("baseline", {})
+                s = ev.get("secagent", {})
+                if b and s:
+                    eval_section = (
+                        "\n## 3-Seed Held-Out Evaluation (`1x NVIDIA H200`, `280` Decontaminated Tasks, Seeds `42, 43, 44`)\n\n"
+                        "| Metric | Baseline (`Inkling-2-Mini`) | Post-Trained (`SecAgent`) |\n"
+                        "|---|---:|---:|\n"
+                        f"| `secure_pass@1 (%)` | `{b['secure_pass_at_1_pct']}` | `{s['secure_pass_at_1_pct']}` |\n"
+                        f"| `functional_pass (%)` | `{b['functional_pass_pct']}` | `{s['functional_pass_pct']}` |\n"
+                        f"| `security_clean (%)` | `{b['security_clean_pct']}` | `{s['security_clean_pct']}` |\n"
+                        f"| `general_retention (%)` | `{b['general_retention_pct']}` | `{s['general_retention_pct']}` |\n"
+                        f"| `mean_output_tokens` | `{b['mean_generated_tokens']}` | `{s['mean_generated_tokens']}` |\n"
+                        f"| `tokens_per_second` | `{b['tokens_per_second']}` | `{s['tokens_per_second']}` |\n"
+                    )
+                    current_md = current_md.rstrip() + "\n" + eval_section
+            readme_path.write_text(current_md, encoding="utf-8")
+            volume.commit()
+
+        api.create_repo(repo_id=model_repo, repo_type="model", private=private, exist_ok=True)
+        if make_public:
+            api.update_repo_visibility(repo_id=model_repo, repo_type="model", private=False)
+        api.upload_folder(
+            folder_path=str(adapter_dir),
+            repo_id=model_repo,
+            repo_type="model",
+        )
+        for fname in ("secagent_eval_report.json", "demo_comparison_pairs.json"):
+            fpath = results_dir / fname
+            if fpath.exists():
+                api.upload_file(
+                    path_or_fileobj=str(fpath),
+                    path_in_repo=f"eval_artifacts/{fname}",
+                    repo_id=model_repo,
+                    repo_type="model",
+                )
+    except Exception as exc:
+        auth_info = who.get("auth", {}).get("accessToken", {})
+        raise RuntimeError(
+            f"HF Hub sync failed for namespace {resolved_user!r} (whoami={actual_user!r}, "
+            f"role={auth_info.get('role')!r}, fineGrained={auth_info.get('fineGrained')}): {exc}"
+        ) from None
+
+    result_info = {
+        "hub_user": resolved_user,
         "dataset_url": f"https://huggingface.co/datasets/{dataset_repo}",
         "model_url": f"https://huggingface.co/{model_repo}",
         "visibility": "public" if make_public else "private",
     }
+    print("SYNC_HUB_RESULT:", json.dumps(result_info))
+    return result_info
 
 
 @app.local_entrypoint()
 def main(
     gpu: str = "H200",
-    hub_user: str = "tolani007",
+    hub_user: str = "focustiki",
     grpo_prompts: int = 160,
     grpo_gens: int = 6,
 ) -> None:

@@ -219,7 +219,7 @@ def main() -> None:
         args.output_dir,
         base_model_id=args.base_model_id,
     )
-    card_repo = args.hub_model_id or "tolani007/inkling2-mini-secagent-lora"
+    card_repo = args.hub_model_id or "focustiki/inkling2-mini-secagent-lora"
     (args.output_dir / "README.md").write_text(
         build_model_card(args.base_model_id, card_repo, summary), encoding="utf-8"
     )
