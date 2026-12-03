@@ -4,8 +4,8 @@
 set -euo pipefail
 
 if ! command -v modal >/dev/null 2>&1; then
-  echo "Installing Modal CLI via uv..."
-  uv tool install modal
+  echo "Installing Modal CLI on Python 3.12 via uv..."
+  uv tool install --python 3.12 modal
 fi
 
 echo "=== Configuring Modal Secret 'secagent-secrets' (inputs are hidden) ==="

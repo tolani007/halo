@@ -22,7 +22,6 @@ import subprocess
 
 import modal
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 HOPPER_IMAGE_URI = "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
 BLACKWELL_IMAGE_URI = "public.ecr.aws/whitecircle/halo:blackwell-1.3.0"
 VOLUME_NAME = "halo-secagent-runs"
@@ -46,29 +45,34 @@ COMMON_ENV = {
 
 
 def _build_halo_modal_image(registry_uri: str) -> modal.Image:
-    """Build a Modal Image from Halo's official ECR image and mount SecAgent files at runtime."""
-    return (
+    """Build a Modal Image from Halo's official ECR image and mount local SecAgent files on client side only."""
+    img = (
         modal.Image.from_registry(registry_uri)
         .entrypoint([])
         .run_commands("pip install --upgrade 'typing_extensions>=4.14' 'aiohttp>=3.12' 'whitehalo==1.3.0'")
         .env(COMMON_ENV)
-        .add_local_file(
-            str(REPO_ROOT / "halo" / "models" / "attention" / "inkling2_relative_flex.py"),
-            remote_path="/workspace/halo/models/attention/inkling2_relative_flex.py",
-        )
-        .add_local_dir(
-            str(REPO_ROOT / "scripts" / "secagent"),
-            remote_path="/workspace/scripts/secagent",
-        )
-        .add_local_dir(
-            str(REPO_ROOT / "examples" / "preference" / "inkling2"),
-            remote_path="/workspace/examples/preference/inkling2",
-        )
-        .add_local_dir(
-            str(REPO_ROOT / "examples" / "grpo" / "offline" / "inkling2"),
-            remote_path="/workspace/examples/grpo/offline/inkling2",
-        )
     )
+    if modal.is_local():
+        repo_root = Path(__file__).resolve().parents[2]
+        img = (
+            img.add_local_file(
+                str(repo_root / "halo" / "models" / "attention" / "inkling2_relative_flex.py"),
+                remote_path="/workspace/halo/models/attention/inkling2_relative_flex.py",
+            )
+            .add_local_dir(
+                str(repo_root / "scripts" / "secagent"),
+                remote_path="/workspace/scripts/secagent",
+            )
+            .add_local_dir(
+                str(repo_root / "examples" / "preference" / "inkling2"),
+                remote_path="/workspace/examples/preference/inkling2",
+            )
+            .add_local_dir(
+                str(repo_root / "examples" / "grpo" / "offline" / "inkling2"),
+                remote_path="/workspace/examples/grpo/offline/inkling2",
+            )
+        )
+    return img
 
 
 app = modal.App("inkling2-mini-secagent-halo")
