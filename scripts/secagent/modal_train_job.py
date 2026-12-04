@@ -72,6 +72,10 @@ def _build_halo_modal_image(registry_uri: str) -> modal.Image:
                 str(repo_root / "examples" / "grpo" / "offline" / "inkling2"),
                 remote_path="/workspace/examples/grpo/offline/inkling2",
             )
+            .add_local_dir(
+                str(repo_root / "showcase"),
+                remote_path="/workspace/showcase",
+            )
         )
     return img
 
@@ -280,6 +284,131 @@ def sync_hub_repos(hub_user: str = "auto", make_public: bool = False) -> dict[st
     }
     print("SYNC_HUB_RESULT:", json.dumps(result_info))
     return result_info
+
+
+@app.function(
+    image=hopper_image,
+    secrets=[modal.Secret.from_name(HF_SECRET_NAME)],
+    timeout=900,
+)
+def deploy_hf_space(
+    hub_user: str = "auto",
+    space_name: str = "inkling2-mini-secagent",
+    make_public: bool = False,
+) -> dict[str, str]:
+    """Deploy the interactive Inkling-2-Mini-SecAgent showcase & writeup to a free Hugging Face Space."""
+    import json  # noqa: PLC0415
+    import os  # noqa: PLC0415
+    import shutil  # noqa: PLC0415
+    import tempfile  # noqa: PLC0415
+
+    from huggingface_hub import HfApi  # noqa: PLC0415
+
+    token = os.environ.get("HF_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError(f"HF_TOKEN is empty inside Modal secret {HF_SECRET_NAME!r}.")
+
+    private = not make_public
+    api = HfApi(token=token)
+    who = api.whoami()
+    actual_user = str(who.get("name") or "")
+    org_names = {str(org.get("name")) for org in (who.get("orgs") or []) if org.get("name")}
+    resolved_user = actual_user if (not hub_user or hub_user == "auto" or hub_user not in ({actual_user} | org_names)) else hub_user
+    repo_id = f"{resolved_user}/{space_name}"
+    print(f"Deploying Space {repo_id!r} (canPay={who.get('canPay')}, isPro={who.get('isPro')}, private={private})...")
+
+    sdk_used = "gradio"
+    try:
+        api.create_repo(
+            repo_id=repo_id,
+            repo_type="space",
+            space_sdk="gradio",
+            space_hardware="zero-a10g",
+            private=private,
+            exist_ok=True,
+        )
+    except Exception as exc:
+        print(f"ZeroGPU Gradio Space creation returned ({exc}); falling back to free Static Space...")
+        sdk_used = "static"
+        api.create_repo(
+            repo_id=repo_id,
+            repo_type="space",
+            space_sdk="static",
+            private=private,
+            exist_ok=True,
+        )
+
+    if make_public:
+        api.update_repo_visibility(repo_id=repo_id, repo_type="space", private=False)
+
+    with tempfile.TemporaryDirectory(prefix="hf_space_stage_") as stage_dir_str:
+        stage_dir = Path(stage_dir_str)
+        if sdk_used == "gradio":
+            shutil.copy2("/workspace/showcase/hf_space/README.md", stage_dir / "README.md")
+            shutil.copy2("/workspace/showcase/hf_space/app.py", stage_dir / "app.py")
+            shutil.copy2("/workspace/showcase/lovable_showcase_data.json", stage_dir / "lovable_showcase_data.json")
+            shutil.copy2("/workspace/showcase/PUBLIC_WRITEUP.md", stage_dir / "PUBLIC_WRITEUP.md")
+            shutil.copy2("/workspace/scripts/secagent/security_audit.py", stage_dir / "security_audit.py")
+        else:
+            raise RuntimeError(f"Static Space fallback selected for {repo_id!r}; build static bundle.")
+
+        api.upload_folder(
+            folder_path=str(stage_dir),
+            repo_id=repo_id,
+            repo_type="space",
+        )
+
+    info = {
+        "space_id": repo_id,
+        "space_url": f"https://huggingface.co/spaces/{repo_id}",
+        "sdk": sdk_used,
+        "visibility": "public" if make_public else "private",
+    }
+    print("DEPLOY_SPACE_RESULT:", json.dumps(info))
+    return info
+
+
+@app.function(
+    image=hopper_image,
+    volumes={"/mnt/halo": volume},
+    secrets=[modal.Secret.from_name(SECRET_NAME)],
+    timeout=1800,
+)
+def run_whitecircle_audit(environment_id: str = "auto", region: str = "us") -> dict[str, str]:
+    """Sync 21 White Circle policies and run live POST /api/events scoring over held-out evaluation pairs."""
+    import os  # noqa: PLC0415
+
+    out_path = Path("/mnt/halo/secagent/results/whitecircle_live_audit.json")
+    pairs_path = Path("/mnt/halo/secagent/results/demo_comparison_pairs.json")
+    proc = subprocess.run(
+        [
+            "python3",
+            "/workspace/scripts/secagent/audit_with_whitecircle.py",
+            "--environment_id",
+            environment_id,
+            "--region",
+            region,
+            "--pairs_json",
+            str(pairs_path),
+            "--output_json",
+            str(out_path),
+        ],
+        cwd="/workspace",
+        env=dict(os.environ),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    print(proc.stdout)
+    if proc.stderr:
+        print(proc.stderr)
+    volume.commit()
+    return {
+        "returncode": str(proc.returncode),
+        "stdout": proc.stdout[-2000:],
+        "stderr": proc.stderr[-2000:],
+        "audit_json": out_path.read_text(encoding="utf-8") if out_path.exists() else "",
+    }
 
 
 @app.local_entrypoint()
