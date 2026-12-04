@@ -212,7 +212,7 @@ def build_app() -> gr.Blocks:
             "Team lead: `@tolani007` · "
             "[Adapter (`29.47 MB` Rank-32 LoRA)](https://huggingface.co/focustiki/inkling2-mini-secagent-lora) · "
             "[Dataset (`focustiki/inkling2-secagent-data`)](https://huggingface.co/datasets/focustiki/inkling2-secagent-data) · "
-            "[CoreWeave Forge W&B Project](https://app.forge.coreweave.com/tolaniakinola-turing/halo)"
+            "[CoreWeave Forge W&B Project](https://forge.coreweave.com/wandb/tolaniakinola-turing/halo)"
         )
 
         with gr.Tabs():

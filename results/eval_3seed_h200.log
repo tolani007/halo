@@ -1,6 +1,6 @@
 === [7/7] 3-Seed Reproducible Evaluation (Base Inkling-2-Mini vs. Post-Trained SecAgent) ===
 Modal App: https://modal.com/apps/tolani007/main/ap-EnHG8G349RZeMI9kQSVZWJ
-W&B Run: https://app.forge.coreweave.com/tolaniakinola-turing/halo/runs/46ofuakj
+W&B Run: https://forge.coreweave.com/wandb/tolaniakinola-turing/halo/runs/46ofuakj
 Loaded 280 held-out tasks | Seeds=[42, 43, 44] | Hardware=NVIDIA H200 | Sandbox=baseten
 [Seed 42] Scoring untouched Baseline (thinkingmachines/Inkling-2-Mini)...
   Baseline seed 42: {"seed": 42.0, "secure_pass_at_1_pct": 54.55, "functional_pass_pct": 55.45, "security_clean_pct": 78.64, "general_retention_pct": 100.0, "mean_generated_tokens": 731.9, "tokens_per_second": 110.6}

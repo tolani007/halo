@@ -6,7 +6,7 @@ Team lead: @tolani007
 - Base model: `thinkingmachines/Inkling-2-Mini`
 - Adapter checkpoint: https://huggingface.co/focustiki/inkling2-mini-secagent-lora
 - Curated dataset: https://huggingface.co/datasets/focustiki/inkling2-secagent-data
-- Experiment telemetry: https://app.forge.coreweave.com/tolaniakinola-turing/halo
+- Experiment telemetry: https://forge.coreweave.com/wandb/tolaniakinola-turing/halo
 
 ## What we did and why
 
