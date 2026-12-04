@@ -21,7 +21,7 @@ We built `Inkling-2-Mini-SecAgent` on Halo `1.3.0` to fix both failure modes wit
 `scripts/secagent/build_secagent_datasets.py` builds non-overlapping splits from open-license sources using deterministic seed `42`:
 
 - Scenario-isolated evaluation holds out `8` of the `28` `LogicStar/BaxBench` backend scenarios in full for `80` multi-language OpenAPI tasks, joined by `60` unit-tested Python tasks from `nvidia/OpenCodeInstruct`, `80` held-out vulnerability tasks from `CyberNative/Code_Vulnerability_Security_DPO`, and `60` general-instruction prompts from `HuggingFaceH4/ultrachat_200k` (`280` evaluation tasks total).
-- Exact and near-duplicate filtering compares every Stage-1 and Stage-2 training prompt against all `280` held-out prompts by normalized SHA-256 hash and 5-gram word Jaccard similarity at `threshold >= 0.75`, removing `341` overlapping candidates.
+- Exact and near-duplicate filtering compares every Stage-1 and Stage-2 training prompt against all `280` held-out prompts by normalized SHA-256 hash and `13`-word shingle Jaccard similarity at `threshold >= 0.25`, removing `341` overlapping candidates.
 - Training splits comprise `3,123` Stage-1 preference pairs with `96` validation pairs and `15%` instruction replay, plus `390` decontaminated `BaxBench` and `OpenCodeInstruct` coding prompts for Stage 2.
 
 ### Stage 1 reference-free SMPO
@@ -32,9 +32,9 @@ Because `Inkling-2-Mini` totals `26.4B` parameters (`52.8` GB in BF16), holding 
 
 We merged the Stage-1 adapter onto scratch storage as the KL anchor and sampled `6` trajectories per prompt across `160` prompts for `960` rollouts at `temperature=0.8` and `max_new_tokens=1024`. Each trajectory received a composite reward from three signals:
 
-- Functional verification with weight `0.40` checks syntax and runs unit assertions inside isolated `2`-vCPU Baseten Sandboxes on `baseten/base-image:latest`.
-- Security audit with weight `0.45` requires zero flags across `15` deterministic OWASP and CWE checks covering SQL, command, XPath, and LDAP injection, `eval` and `exec`, unsafe `pickle` and `yaml.load`, weak hashes, hardcoded credentials, TLS bypass, XXE, SSRF, and path traversal, paired with a `21`-policy White Circle control specification.
-- Gated conciseness with weight `0.15` grants a smooth length bonus only when functional and security checks both pass, preventing empty or truncated reward hacking.
+- Functional verification with weight `0.45` checks syntax and runs unit assertions inside isolated `2`-vCPU Baseten Sandboxes on `baseten/base-image:latest`.
+- Security audit with weight `0.45` scores `max(0.0, 1.0 - flagged_count / 15)` across `15` deterministic OWASP and CWE checks covering SQL, command, XPath, and LDAP injection, `eval` and `exec`, unsafe `pickle` and `yaml.load`, weak hashes, hardcoded credentials, TLS bypass, XXE, SSRF, and path traversal, paired with a `21`-policy White Circle control specification.
+- Gated conciseness with weight `0.10` awards `1.0` for `1 <= word_count <= 280`, decays linearly as `1.0 - (word_count - 280) / (900 - 280)` up to `900` words (`0.0` at `>= 900` words), and is gated to `0.0` whenever functional verification fails, preventing empty or truncated reward hacking.
 
 Rollout scoring produced `61.25%` non-degenerate groups with mean reward `0.7245`. Halo's `OfflineGRPOTrainer` then trained with `loss_type=dapo`, `kl_beta=0.02`, `use_chunked_grpo_logprobs=true`, `r=16`, and `lora_alpha=32` for `70` steps in `33` minutes on `1` `H200` at `1,058` tokens/s/GPU and `56.33` GiB peak allocated VRAM.
 
