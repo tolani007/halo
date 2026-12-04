@@ -49,6 +49,12 @@
       "detail": "280 tasks x 3 seeds (42, 43, 44) x 2 models on 1x H200 + Baseten Sandboxes",
       "duration_min": 198,
       "wandb_run": "https://forge.coreweave.com/wandb/tolaniakinola-turing/halo/runs/46ofuakj"
+    },
+    {
+      "stage": "07 White Circle 21-Policy Audit",
+      "detail": "21 policies synced under halo-grpo; 48 live POST /api/events checks (80.16% -> 92.46% policy pass, 0.0% -> 37.5% zero-violation)",
+      "duration_min": 2,
+      "wandb_run": "https://forge.coreweave.com/wandb/tolaniakinola-turing/halo/runs/k0sa3tmh"
     }
   ],
   "evaluation": {

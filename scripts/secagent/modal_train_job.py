@@ -77,6 +77,9 @@ def _build_halo_modal_image(registry_uri: str) -> modal.Image:
                 remote_path="/workspace/showcase",
             )
         )
+        traj_archive = repo_root / "trajectories.tar.gz"
+        if traj_archive.exists():
+            img = img.add_local_file(str(traj_archive), remote_path="/workspace/trajectories.tar.gz")
     return img
 
 
@@ -159,7 +162,7 @@ def run_on_b200(hub_user: str = "focustiki", grpo_prompts: int = 160, grpo_gens:
     secrets=[modal.Secret.from_name(HF_SECRET_NAME)],
     timeout=1800,
 )
-def sync_hub_repos(hub_user: str = "auto", make_public: bool = False) -> dict[str, str]:
+def sync_hub_repos(hub_user: str = "auto", make_public: bool = False, reupload: bool = False) -> dict[str, str]:
     """Upload curated dataset splits, rank-32 LoRA adapter, and 3-seed eval artifacts from Modal Volume to HF Hub."""
     import json  # noqa: PLC0415
     import os  # noqa: PLC0415
@@ -186,6 +189,24 @@ def sync_hub_repos(hub_user: str = "auto", make_public: bool = False) -> dict[st
     dataset_repo = f"{resolved_user}/inkling2-secagent-data"
     model_repo = f"{resolved_user}/inkling2-mini-secagent-lora"
 
+    def _set_visibility(repo_id: str, repo_type: str, is_private: bool) -> None:
+        if hasattr(api, "update_repo_settings"):
+            api.update_repo_settings(repo_id=repo_id, repo_type=repo_type, private=is_private)
+        elif hasattr(api, "update_repo_visibility"):
+            api.update_repo_visibility(repo_id=repo_id, repo_type=repo_type, private=is_private)
+
+    if make_public and not reupload:
+        _set_visibility(dataset_repo, "dataset", False)
+        _set_visibility(model_repo, "model", False)
+        result_info = {
+            "hub_user": resolved_user,
+            "dataset_url": f"https://huggingface.co/datasets/{dataset_repo}",
+            "model_url": f"https://huggingface.co/{model_repo}",
+            "visibility": "public",
+        }
+        print("SYNC_HUB_RESULT:", json.dumps(result_info))
+        return result_info
+
     data_dir = Path("/mnt/halo/secagent/data")
     adapter_dir = Path("/mnt/halo/secagent/checkpoints/inkling2-mini-secagent-lora")
     results_dir = Path("/mnt/halo/secagent/results")
@@ -196,7 +217,7 @@ def sync_hub_repos(hub_user: str = "auto", make_public: bool = False) -> dict[st
     try:
         api.create_repo(repo_id=dataset_repo, repo_type="dataset", private=private, exist_ok=True)
         if make_public:
-            api.update_repo_visibility(repo_id=dataset_repo, repo_type="dataset", private=False)
+            _set_visibility(dataset_repo, "dataset", False)
         smpo_dd = DatasetDict(
             {
                 "train": Dataset.from_list(_read_jsonl(data_dir / "smpo_train.jsonl")),
@@ -254,7 +275,7 @@ def sync_hub_repos(hub_user: str = "auto", make_public: bool = False) -> dict[st
 
         api.create_repo(repo_id=model_repo, repo_type="model", private=private, exist_ok=True)
         if make_public:
-            api.update_repo_visibility(repo_id=model_repo, repo_type="model", private=False)
+            _set_visibility(model_repo, "model", False)
         api.upload_folder(
             folder_path=str(adapter_dir),
             repo_id=model_repo,
@@ -339,7 +360,7 @@ def deploy_hf_space(
         )
 
     if make_public:
-        api.update_repo_visibility(repo_id=repo_id, repo_type="space", private=False)
+        api.update_repo_settings(repo_id=repo_id, repo_type="space", private=False)
 
     with tempfile.TemporaryDirectory(prefix="hf_space_stage_") as stage_dir_str:
         stage_dir = Path(stage_dir_str)
@@ -374,7 +395,10 @@ def deploy_hf_space(
     secrets=[modal.Secret.from_name(SECRET_NAME)],
     timeout=1800,
 )
-def run_whitecircle_audit(environment_id: str = "auto", region: str = "us") -> dict[str, str]:
+def run_whitecircle_audit(
+    environment_id: str = "6cc743ec-bbe1-4b2e-b808-e7fc34446020",
+    region: str = "us",
+) -> dict[str, str]:
     """Sync 21 White Circle policies and run live POST /api/events scoring over held-out evaluation pairs."""
     import os  # noqa: PLC0415
 
@@ -409,6 +433,57 @@ def run_whitecircle_audit(environment_id: str = "auto", region: str = "us") -> d
         "stderr": proc.stderr[-2000:],
         "audit_json": out_path.read_text(encoding="utf-8") if out_path.exists() else "",
     }
+
+
+@app.function(
+    image=hopper_image,
+    timeout=600,
+)
+def scan_trajectories_trufflehog() -> dict[str, str]:
+    """Install official TruffleHog binary in an isolated container and scan /workspace/trajectories.tar.gz."""
+    import json  # noqa: PLC0415
+    import os  # noqa: PLC0415
+    import tarfile  # noqa: PLC0415
+    import tempfile  # noqa: PLC0415
+
+    clean_env = dict(os.environ)
+    clean_env["TMPDIR"] = "/tmp"
+    subprocess.run(
+        [
+            "bash",
+            "-c",
+            "curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/main/scripts/install.sh "
+            "| sh -s -- -b /usr/local/bin",
+        ],
+        env=clean_env,
+        check=True,
+    )
+    with tempfile.TemporaryDirectory(prefix="thog_scan_", dir="/tmp") as tmp_dir:
+        with tarfile.open("/workspace/trajectories.tar.gz", "r:gz") as tar:
+            tar.extractall(path=tmp_dir)
+        proc = subprocess.run(
+            ["/usr/local/bin/trufflehog", "filesystem", tmp_dir, "--no-update", "--json", "--fail"],
+            env=clean_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    print("TruffleHog returncode:", proc.returncode)
+    if proc.stdout.strip():
+        lines = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+        summary = [
+            {
+                "detector": item.get("DetectorName"),
+                "verified": item.get("Verified"),
+                "redacted": item.get("Redacted", "")[:12] + "...",
+            }
+            for item in lines
+        ]
+        print("TruffleHog findings summary (masked):", summary)
+    else:
+        summary = []
+        print("TruffleHog scan CLEAN: 0 findings!")
+    return {"returncode": str(proc.returncode), "num_findings": str(len(summary)), "findings": str(summary)}
 
 
 @app.local_entrypoint()
