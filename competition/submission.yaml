@@ -116,7 +116,7 @@ finetune:
   generated_with: ["Modal: thinkingmachines/Inkling-2-Mini"]
   eval_command: "python3 scripts/secagent/eval_secagent.py --base_model_id thinkingmachines/Inkling-2-Mini --adapter_id_or_path focustiki/inkling2-mini-secagent-lora --compare_both --eval_dataset focustiki/inkling2-secagent-data --eval_config eval_heldout --seeds 42,43,44 --batch_size 20 --max_new_tokens 768 --no_wandb --output_json /tmp/secagent_eval_report.json --demo_pairs_json /tmp/demo_comparison_pairs.json"
   eval_data: "https://huggingface.co/datasets/focustiki/inkling2-secagent-data"
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/tolaniakinola_/status/2129091983654142155" # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
@@ -143,7 +143,7 @@ partner:
 #   - Before the cutoff, for the judged submission: publish your writeup (below), post on X for a
 #     post-training track (finetune.post), push your final code to your public fork, and make your HuggingFace
 #     model and datasets public. Push nothing after the cutoff, to GitHub or to HuggingFace.
-final_review: false
+final_review: true
 # TRAJECTORIES. Some tracks judge how you worked with coding agents and models. If you used agents and don't
 # submit your trajectories, you're not in those tracks. A submission without trajectories is still judged.
 # Trajectories are the session logs your agents saved while you worked, from your own harness too. Send only
